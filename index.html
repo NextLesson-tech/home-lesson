@@ -20,6 +20,15 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .student small{display:block}
 #detail{display:flex;flex-direction:column;gap:12px}
 .lesson{background:var(--card);border-radius:18px;padding:14px;margin-bottom:10px;overflow-wrap:anywhere}
+.pane{display:flex;flex-direction:column;gap:12px}
+.tabs{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.tabs button{flex:1}.tabs strong{flex:3;text-align:center}
+.days{display:flex;flex-wrap:wrap;gap:12px}.days label{flex-direction:row;align-items:center}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.cal button{padding:10px 0;border-radius:10px;border:2px solid transparent;background:var(--card);color:var(--ink)}
+.cal button.plan{border-color:var(--head)}
+.cal button.confirmed{background:#C6F1DE;color:#1B1538}.cal button.pending{background:#FFE7A3;color:#1B1538}.cal button.disputed{background:#FFC2BC;color:#1B1538}
+.cal button.picked{outline:3px solid #FF7A59}
 button.link{background:none;color:var(--link)}
 [hidden]{display:none!important}
 </style>
@@ -57,6 +66,21 @@ button.link{background:none;color:var(--link)}
     <p id="pcode"></p>
     <button type="button" id="wa" hidden>Send code on WhatsApp</button>
     <button type="button" class="link" id="unlink" hidden>Unlink parent</button>
+    <div class="tabs"><button type="button" id="tl">Lessons</button><button type="button" id="ta">Attendance</button></div>
+    <div id="apane" class="pane" hidden>
+      <p id="sched"></p>
+      <form id="plan">
+        <div id="days" class="days"><label><input type="checkbox" value="1">Mon</label><label><input type="checkbox" value="2">Tue</label><label><input type="checkbox" value="3">Wed</label><label><input type="checkbox" value="4">Thu</label><label><input type="checkbox" value="5">Fri</label><label><input type="checkbox" value="6">Sat</label><label><input type="checkbox" value="0">Sun</label></div>
+        <label>Starts<input id="start" type="time" required></label>
+        <label>Ends<input id="end" type="time" required></label>
+        <button id="psave">Save schedule</button>
+      </form>
+      <div class="tabs"><button type="button" id="prev">‹</button><strong id="month"></strong><button type="button" id="next">›</button></div>
+      <div id="cal" class="cal"></div>
+      <small>Green: confirmed · Yellow: awaiting parent · Red: disputed · Outlined: lesson day</small>
+      <div id="day" class="pane"></div>
+    </div>
+    <div id="lpane" class="pane">
     <p id="avg"></p>
     <form id="log">
       <label>Date<input id="ldate" type="date" required></label>
@@ -68,6 +92,7 @@ button.link{background:none;color:var(--link)}
       <button id="lsave">Save lesson</button>
     </form>
     <div id="lessons"></div>
+    </div>
   </section>
   <button id="out">Log out</button>
 </div>
@@ -123,6 +148,8 @@ if (!window.supabase) {
   async function openStudent(s) {
     view(s);
     $('dname').textContent = s.name;
+    tab(false);
+    openAttendance(s);
     parentStatus(s);
     $('log').reset();
     $('log').hidden = !isTutor;
@@ -163,6 +190,121 @@ if (!window.supabase) {
     $('link').disabled = false;
     if (!error) { $('join').reset(); await load(false); }
     $('msg').textContent = error ? error.message : data + ' is now linked.';
+  };
+
+  const iso = d => d.toLocaleDateString('en-CA');
+  const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  let month, picked, marks = [];
+
+  function tab(att) { $('apane').hidden = !att; $('lpane').hidden = att; }
+  $('tl').onclick = () => tab(false);
+  $('ta').onclick = () => { tab(true); attendance(current); };
+
+  function openAttendance(s) {
+    const now = new Date();
+    month = new Date(now.getFullYear(), now.getMonth(), 1);
+    picked = iso(now);
+    marks = [];
+    $('plan').hidden = !isTutor;
+    for (const box of $('days').querySelectorAll('input')) box.checked = (s.lesson_days || []).includes(Number(box.value));
+    $('start').value = (s.start_time || '').slice(0, 5);
+    $('end').value = (s.end_time || '').slice(0, 5);
+    schedule(s);
+    draw();
+  }
+
+  function schedule(s) {
+    const days = s.lesson_days || [];
+    $('sched').textContent = days.length && s.start_time
+      ? days.length + (days.length > 1 ? ' days' : ' day') + ' a week: ' + days.map(n => NAMES[n]).join(', ') +
+        ', ' + s.start_time.slice(0, 5) + ' to ' + s.end_time.slice(0, 5)
+      : 'No lesson schedule set yet.';
+  }
+
+  async function attendance(s) {
+    const { data, error } = await db.from('attendance').select('*').eq('student_id', s.id);
+    if (current !== s) return;
+    if (error) { $('msg').textContent = 'Could not load attendance. Check your internet.'; return; }
+    marks = data;
+    draw();
+  }
+
+  function draw() {
+    const s = current, y = month.getFullYear(), m = month.getMonth();
+    $('month').textContent = month.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    $('cal').replaceChildren();
+    for (const d of ['M', 'T', 'W', 'T', 'F', 'S', 'S']) {
+      const head = document.createElement('strong');
+      head.textContent = d;
+      $('cal').append(head);
+    }
+    for (let i = (month.getDay() + 6) % 7; i > 0; i--) $('cal').append(document.createElement('span'));
+    for (let n = 1; n <= new Date(y, m + 1, 0).getDate(); n++) {
+      const date = new Date(y, m, n), key = iso(date), b = document.createElement('button');
+      const mark = marks.find(a => a.lesson_date === key);
+      b.type = 'button';
+      b.textContent = n;
+      b.dataset.date = key;
+      b.className = [(s.lesson_days || []).includes(date.getDay()) ? 'plan' : '', mark ? mark.status : '', key === picked ? 'picked' : ''].join(' ');
+      b.onclick = () => { picked = key; draw(); };
+      $('cal').append(b);
+    }
+    day();
+  }
+
+  function day() {
+    const mark = marks.find(a => a.lesson_date === picked);
+    const words = { pending: 'Taught, awaiting parent', confirmed: 'Confirmed by parent', disputed: 'Disputed by parent' };
+    const text = document.createElement('strong');
+    text.textContent = picked + ': ' + (mark ? words[mark.status] : 'Not marked') + (mark && mark.note ? ' (' + mark.note + ')' : '');
+    $('day').replaceChildren(text);
+    const button = (label, action) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.onclick = async () => {
+        const s = current;
+        b.disabled = true;
+        const result = await action();
+        b.disabled = false;
+        if (!result) return;
+        $('msg').textContent = result.error ? result.error.message : '';
+        attendance(s);
+      };
+      $('day').append(b);
+    };
+    if (isTutor) {
+      if (!mark && picked <= iso(new Date()))
+        button('Mark lesson taught', () => db.from('attendance').insert({ student_id: current.id, lesson_date: picked }));
+      if (mark && mark.status !== 'confirmed')
+        button('Remove mark', () => db.from('attendance').delete().eq('id', mark.id));
+    } else if (mark && mark.status === 'pending') {
+      button('Confirm lesson', () => db.rpc('answer_lesson', { lesson: mark.id, ok: true, reason: null }));
+      button('Dispute', () => {
+        const reason = prompt('What was wrong?');
+        return reason === null ? null : db.rpc('answer_lesson', { lesson: mark.id, ok: false, reason });
+      });
+    }
+  }
+
+  $('prev').onclick = () => { month.setMonth(month.getMonth() - 1); draw(); };
+  $('next').onclick = () => { month.setMonth(month.getMonth() + 1); draw(); };
+  $('plan').onsubmit = async e => {
+    e.preventDefault();
+    const s = current;
+    const change = { lesson_days: [...$('days').querySelectorAll('input:checked')].map(b => Number(b.value)),
+      start_time: $('start').value, end_time: $('end').value };
+    if (!change.lesson_days.length || change.end_time <= change.start_time) {
+      $('msg').textContent = 'Choose at least one day, and an end time after the start time.';
+      return;
+    }
+    $('psave').disabled = true;
+    const { error } = await db.from('students').update(change).eq('id', s.id);
+    $('psave').disabled = false;
+    $('msg').textContent = error ? error.message : 'Schedule saved.';
+    if (error) return;
+    Object.assign(s, change);
+    if (current === s) { schedule(s); draw(); }
   };
 
   async function lessons(s) {
@@ -227,7 +369,7 @@ if (!window.supabase) {
   };
 
   async function load(tutor) {
-    const { data, error } = await db.from('students').select('id, name, class, subject, parent_id, link_code').order('name');
+    const { data, error } = await db.from('students').select('id, name, class, subject, parent_id, link_code, lesson_days, start_time, end_time').order('name');
     if (error) { $('msg').textContent = error.message; return; }
     $('list').replaceChildren();
     if (!data.length) $('list').textContent = tutor
