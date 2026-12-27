@@ -26,7 +26,7 @@ button.link{background:none;color:var(--link)}
 <header><h1>Home Lesson</h1><div>Progress that parents can see</div></header>
 <main>
 <form id="form" hidden>
-  <label class="new">Full name<input id="name" autocomplete="name"></label>
+  <label class="new">Full name<input id="name" autocomplete="name" pattern=".*\S.*"></label>
   <label class="new">Phone number<input id="phone" type="tel" autocomplete="tel"></label>
   <label class="new">I am a<select id="role"><option value="tutor">Tutor</option><option value="parent">Parent</option></select></label>
   <label>Email<input id="email" type="email" required autocomplete="email"></label>
@@ -38,7 +38,7 @@ button.link{background:none;color:var(--link)}
   <h2 id="hello"></h2>
   <p id="who"></p>
   <form id="add" hidden>
-    <label>Student name<input id="sname" required></label>
+    <label>Student name<input id="sname" required pattern=".*\S.*"></label>
     <label>Class<input id="sclass" placeholder="JSS 2"></label>
     <label>Subject<input id="ssubject" placeholder="Mathematics"></label>
     <button id="save">Add student</button>
@@ -75,7 +75,7 @@ if (!window.supabase) {
     if (!session) return;
     const { data, error } = await db.from('profiles')
       .select('full_name, role').eq('id', session.user.id).single();
-    if (error) { $('msg').textContent = error.message; return; }
+    if (error) { $('msg').textContent = 'Could not load your account. Check your internet and refresh.'; return; }
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
     const tutor = data.role === 'tutor';
@@ -126,7 +126,11 @@ if (!window.supabase) {
   };
 
   $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
-  $('out').onclick = async () => { await db.auth.signOut(); show(); };
+  $('out').onclick = async () => {
+    await db.auth.signOut({ scope: 'local' });
+    $('form').reset(); $('add').reset(); $('list').replaceChildren();
+    signingUp = false; mode(); show();
+  };
   $('form').onsubmit = async e => {
     e.preventDefault();
     $('go').disabled = true;
@@ -139,6 +143,7 @@ if (!window.supabase) {
     $('go').disabled = false;
     if (error) { $('msg').textContent = error.message; return; }
     if (!data.session) { $('msg').textContent = 'Check your email to confirm your account, then log in.'; return; }
+    $('form').reset();
     show();
   };
   mode();
