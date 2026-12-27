@@ -14,10 +14,12 @@ h1{margin:0}
 main{max-width:420px;margin:auto;padding:20px}
 form,#home{display:flex;flex-direction:column;gap:12px}
 label{display:flex;flex-direction:column;gap:4px;font-weight:600}
-input,select{font:inherit;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+textarea,input,select{font:inherit;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
 button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16px;background:#FF7A59;color:#1B1538}
 .student{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--card);border-radius:18px;padding:14px;margin-bottom:10px}
 .student small{display:block}
+#detail{display:flex;flex-direction:column;gap:12px}
+.lesson{background:var(--card);border-radius:18px;padding:14px;margin-bottom:10px;overflow-wrap:anywhere}
 button.link{background:none;color:var(--link)}
 [hidden]{display:none!important}
 </style>
@@ -45,6 +47,21 @@ button.link{background:none;color:var(--link)}
   </form>
   <h3 id="heading">My students</h3>
   <div id="list"></div>
+  <section id="detail" hidden>
+    <button type="button" class="link" id="back">← Back to list</button>
+    <h3 id="dname"></h3>
+    <p id="avg"></p>
+    <form id="log">
+      <label>Date<input id="ldate" type="date" required></label>
+      <label>Topic taught<input id="ltopic" required pattern=".*\S.*"></label>
+      <label>Test score (optional)<input id="lscore" type="number" min="0" step="any"></label>
+      <label>Out of<input id="lmax" type="number" min="1" step="any"></label>
+      <label>Homework<input id="lhome"></label>
+      <label>Your observation<textarea id="lobs" rows="3"></textarea></label>
+      <button id="lsave">Save lesson</button>
+    </form>
+    <div id="lessons"></div>
+  </section>
   <button id="out">Log out</button>
 </div>
 <p id="msg" role="status">Loading…</p>
@@ -79,10 +96,93 @@ if (!window.supabase) {
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
     const tutor = data.role === 'tutor';
-    $('add').hidden = !tutor;
+    isTutor = tutor;
+    view(null);
     $('heading').textContent = tutor ? 'My students' : 'My children';
     await load(tutor);
   }
+
+  let current = null, isTutor = false;
+
+  function view(student) {
+    current = student;
+    $('detail').hidden = !student;
+    $('heading').hidden = $('list').hidden = !!student;
+    $('add').hidden = !!student || !isTutor;
+    $('msg').textContent = '';
+  }
+
+  async function openStudent(s) {
+    view(s);
+    $('dname').textContent = s.name;
+    $('log').reset();
+    $('log').hidden = !isTutor;
+    $('ldate').value = new Date().toLocaleDateString('en-CA');
+    $('avg').textContent = '';
+    $('lessons').textContent = 'Loading lessons…';
+    await lessons(s);
+  }
+
+  async function lessons(s) {
+    const { data, error } = await db.from('lessons').select('*')
+      .eq('student_id', s.id).order('taught_on', { ascending: false });
+    if (current !== s) return;
+    if (error) { $('lessons').textContent = 'Could not load lessons. Check your internet.'; return; }
+    $('lessons').replaceChildren();
+    if (!data.length) $('lessons').textContent = 'No lessons recorded yet.';
+    const marks = data.filter(l => l.score !== null && l.max_score > 0);
+    $('avg').textContent = marks.length
+      ? 'Average test score: ' + Math.round(marks.reduce((t, l) => t + l.score / l.max_score * 100, 0) / marks.length) + '%'
+      : '';
+    for (const l of data) {
+      const card = document.createElement('div');
+      card.className = 'lesson';
+      const lines = [l.taught_on + ': ' + l.topic,
+        l.score !== null ? 'Score: ' + l.score + ' / ' + l.max_score : '',
+        l.homework ? 'Homework: ' + l.homework : '',
+        l.observation ? 'Observation: ' + l.observation : ''];
+      for (const text of lines.filter(Boolean)) {
+        const row = document.createElement('div');
+        row.textContent = text;
+        card.append(row);
+      }
+      if (isTutor) {
+        const del = document.createElement('button');
+        del.className = 'link';
+        del.textContent = 'Delete lesson';
+        del.onclick = async () => {
+          if (!confirm('Delete this lesson?')) return;
+          const { error } = await db.from('lessons').delete().eq('id', l.id);
+          if (error) { $('msg').textContent = error.message; return; }
+          lessons(s);
+        };
+        card.append(del);
+      }
+      $('lessons').append(card);
+    }
+  }
+
+  $('back').onclick = () => view(null);
+  $('log').onsubmit = async e => {
+    e.preventDefault();
+    const s = current, score = $('lscore').value, max = $('lmax').value;
+    if ((score === '') !== (max === '') || Number(score) > Number(max || 0)) {
+      $('msg').textContent = 'Enter both score and "Out of". The score cannot be higher.';
+      return;
+    }
+    $('lsave').disabled = true;
+    const { error } = await db.from('lessons').insert({
+      student_id: s.id, taught_on: $('ldate').value, topic: $('ltopic').value.trim(),
+      score: score === '' ? null : Number(score), max_score: max === '' ? null : Number(max),
+      homework: $('lhome').value.trim(), observation: $('lobs').value.trim() });
+    $('lsave').disabled = false;
+    $('msg').textContent = error ? error.message : 'Lesson saved.';
+    if (!error && current === s) {
+      $('log').reset();
+      $('ldate').value = new Date().toLocaleDateString('en-CA');
+      lessons(s);
+    }
+  };
 
   async function load(tutor) {
     const { data, error } = await db.from('students').select('id, name, class, subject').order('name');
@@ -99,6 +199,11 @@ if (!window.supabase) {
       more.textContent = [s.class, s.subject].filter(Boolean).join(', ');
       info.append(name, more);
       row.append(info);
+      const open = document.createElement('button');
+      open.className = 'link';
+      open.textContent = 'Lessons';
+      open.onclick = () => openStudent(s);
+      row.append(open);
       if (tutor) {
         const del = document.createElement('button');
         del.className = 'link';
@@ -128,7 +233,7 @@ if (!window.supabase) {
   $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
   $('out').onclick = async () => {
     await db.auth.signOut({ scope: 'local' });
-    $('form').reset(); $('add').reset(); $('list').replaceChildren();
+    $('form').reset(); $('add').reset(); $('list').replaceChildren(); $('log').reset(); view(null);
     signingUp = false; mode(); show();
   };
   $('form').onsubmit = async e => {
