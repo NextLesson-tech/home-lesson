@@ -16,6 +16,8 @@ form,#home{display:flex;flex-direction:column;gap:12px}
 label{display:flex;flex-direction:column;gap:4px;font-weight:600}
 input,select{font:inherit;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
 button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16px;background:#FF7A59;color:#1B1538}
+.student{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--card);border-radius:18px;padding:14px;margin-bottom:10px}
+.student small{display:block}
 button.link{background:none;color:var(--link)}
 [hidden]{display:none!important}
 </style>
@@ -35,6 +37,14 @@ button.link{background:none;color:var(--link)}
 <div id="home" hidden>
   <h2 id="hello"></h2>
   <p id="who"></p>
+  <form id="add" hidden>
+    <label>Student name<input id="sname" required></label>
+    <label>Class<input id="sclass" placeholder="JSS 2"></label>
+    <label>Subject<input id="ssubject" placeholder="Mathematics"></label>
+    <button id="save">Add student</button>
+  </form>
+  <h3 id="heading">My students</h3>
+  <div id="list"></div>
   <button id="out">Log out</button>
 </div>
 <p id="msg" role="status">Loading…</p>
@@ -68,7 +78,52 @@ if (!window.supabase) {
     if (error) { $('msg').textContent = error.message; return; }
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
+    const tutor = data.role === 'tutor';
+    $('add').hidden = !tutor;
+    $('heading').textContent = tutor ? 'My students' : 'My children';
+    await load(tutor);
   }
+
+  async function load(tutor) {
+    const { data, error } = await db.from('students').select('id, name, class, subject').order('name');
+    if (error) { $('msg').textContent = error.message; return; }
+    $('list').replaceChildren();
+    if (!data.length) $('list').textContent = tutor
+      ? 'No students yet. Add your first one above.'
+      : 'No child linked yet. Your tutor will link your child.';
+    for (const s of data) {
+      const row = document.createElement('div'), info = document.createElement('div');
+      const name = document.createElement('strong'), more = document.createElement('small');
+      row.className = 'student';
+      name.textContent = s.name;
+      more.textContent = [s.class, s.subject].filter(Boolean).join(', ');
+      info.append(name, more);
+      row.append(info);
+      if (tutor) {
+        const del = document.createElement('button');
+        del.className = 'link';
+        del.textContent = 'Remove';
+        del.onclick = async () => {
+          if (!confirm('Remove ' + s.name + ' and all their lessons?')) return;
+          const { error } = await db.from('students').delete().eq('id', s.id);
+          if (error) { $('msg').textContent = error.message; return; }
+          load(tutor);
+        };
+        row.append(del);
+      }
+      $('list').append(row);
+    }
+  }
+
+  $('add').onsubmit = async e => {
+    e.preventDefault();
+    $('save').disabled = true;
+    const { error } = await db.from('students').insert({
+      name: $('sname').value.trim(), class: $('sclass').value.trim(), subject: $('ssubject').value.trim() });
+    $('save').disabled = false;
+    $('msg').textContent = error ? error.message : 'Student added.';
+    if (!error) { $('add').reset(); load(true); }
+  };
 
   $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
   $('out').onclick = async () => { await db.auth.signOut(); show(); };
