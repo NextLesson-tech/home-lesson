@@ -45,11 +45,18 @@ button.link{background:none;color:var(--link)}
     <label>Subject<input id="ssubject" placeholder="Mathematics"></label>
     <button id="save">Add student</button>
   </form>
+  <form id="join" hidden>
+    <label>Code from your child's tutor<input id="code" required autocomplete="off"></label>
+    <button id="link">Link my child</button>
+  </form>
   <h3 id="heading">My students</h3>
   <div id="list"></div>
   <section id="detail" hidden>
     <button type="button" class="link" id="back">← Back to list</button>
     <h3 id="dname"></h3>
+    <p id="pcode"></p>
+    <button type="button" id="wa" hidden>Send code on WhatsApp</button>
+    <button type="button" class="link" id="unlink" hidden>Unlink parent</button>
     <p id="avg"></p>
     <form id="log">
       <label>Date<input id="ldate" type="date" required></label>
@@ -109,12 +116,14 @@ if (!window.supabase) {
     $('detail').hidden = !student;
     $('heading').hidden = $('list').hidden = !!student;
     $('add').hidden = !!student || !isTutor;
+    $('join').hidden = !!student || isTutor;
     $('msg').textContent = '';
   }
 
   async function openStudent(s) {
     view(s);
     $('dname').textContent = s.name;
+    parentStatus(s);
     $('log').reset();
     $('log').hidden = !isTutor;
     $('ldate').value = new Date().toLocaleDateString('en-CA');
@@ -122,6 +131,39 @@ if (!window.supabase) {
     $('lessons').textContent = 'Loading lessons…';
     await lessons(s);
   }
+
+  function parentStatus(s) {
+    $('pcode').textContent = !isTutor ? '' : s.parent_id
+      ? 'Parent linked ✓'
+      : 'Parent code: ' + s.link_code + ' (send it only to this child\'s parent)';
+    $('unlink').hidden = !isTutor || !s.parent_id;
+    $('wa').hidden = !isTutor || !!s.parent_id;
+  }
+
+  $('wa').onclick = () => {
+    const text = 'Hello. To follow ' + current.name + "'s lessons, open " + location.origin + location.pathname +
+      ' , create a Parent account and enter this code: ' + current.link_code;
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  }
+
+  $('unlink').onclick = async () => {
+    const s = current;
+    if (!confirm('Stop this parent from seeing ' + s.name + '?')) return;
+    const code = crypto.randomUUID().slice(0, 8).toUpperCase();
+    const { error } = await db.from('students').update({ parent_id: null, link_code: code }).eq('id', s.id);
+    if (error) { $('msg').textContent = error.message; return; }
+    s.parent_id = null; s.link_code = code;
+    if (current === s) parentStatus(s);
+  };
+
+  $('join').onsubmit = async e => {
+    e.preventDefault();
+    $('link').disabled = true;
+    const { data, error } = await db.rpc('link_child', { code: $('code').value });
+    $('link').disabled = false;
+    if (!error) { $('join').reset(); await load(false); }
+    $('msg').textContent = error ? error.message : data + ' is now linked.';
+  };
 
   async function lessons(s) {
     const { data, error } = await db.from('lessons').select('*')
@@ -185,12 +227,12 @@ if (!window.supabase) {
   };
 
   async function load(tutor) {
-    const { data, error } = await db.from('students').select('id, name, class, subject').order('name');
+    const { data, error } = await db.from('students').select('id, name, class, subject, parent_id, link_code').order('name');
     if (error) { $('msg').textContent = error.message; return; }
     $('list').replaceChildren();
     if (!data.length) $('list').textContent = tutor
       ? 'No students yet. Add your first one above.'
-      : 'No child linked yet. Your tutor will link your child.';
+      : 'No child linked yet. Enter the code from your tutor above.';
     for (const s of data) {
       const row = document.createElement('div'), info = document.createElement('div');
       const name = document.createElement('strong'), more = document.createElement('small');
@@ -233,7 +275,7 @@ if (!window.supabase) {
   $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
   $('out').onclick = async () => {
     await db.auth.signOut({ scope: 'local' });
-    $('form').reset(); $('add').reset(); $('list').replaceChildren(); $('log').reset(); view(null);
+    $('form').reset(); $('add').reset(); $('list').replaceChildren(); $('log').reset(); $('join').reset(); view(null);
     signingUp = false; mode(); show();
   };
   $('form').onsubmit = async e => {
