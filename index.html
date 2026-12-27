@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Lesson</title>
+<style>
+:root{color-scheme:light;--bg:#F6F3FF;--card:#fff;--ink:#1B1538;--line:#CFC6FF;--head:#3B22A8;--link:#3B22A8}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#151028;--card:#221A40;--ink:#F3F0FF;--line:#51468A;--head:#3B22A8;--link:#C9BDFF}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+header{background:var(--head);color:#fff;padding:36px 22px;border-radius:0 0 34px 34px}
+h1{margin:0}
+main{max-width:420px;margin:auto;padding:20px}
+form,#home{display:flex;flex-direction:column;gap:12px}
+label{display:flex;flex-direction:column;gap:4px;font-weight:600}
+input,select{font:inherit;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}
+button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16px;background:#FF7A59;color:#1B1538}
+button.link{background:none;color:var(--link)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Home Lesson</h1><div>Progress that parents can see</div></header>
+<main>
+<form id="form" hidden>
+  <label class="new">Full name<input id="name" autocomplete="name"></label>
+  <label class="new">Phone number<input id="phone" type="tel" autocomplete="tel"></label>
+  <label class="new">I am a<select id="role"><option value="tutor">Tutor</option><option value="parent">Parent</option></select></label>
+  <label>Email<input id="email" type="email" required autocomplete="email"></label>
+  <label>Password<input id="password" type="password" required minlength="8"></label>
+  <button id="go">Log in</button>
+  <button type="button" class="link" id="swap">New here? Create an account</button>
+</form>
+<div id="home" hidden>
+  <h2 id="hello"></h2>
+  <p id="who"></p>
+  <button id="out">Log out</button>
+</div>
+<p id="msg" role="status">Loading…</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+if (!window.supabase) {
+  $('msg').textContent = 'Could not load. Check your internet and refresh.';
+} else {
+  const db = window.supabase.createClient(
+    'https://jgsmoqyuolzthppeeuhm.supabase.co',
+    'sb_publishable_IU4MfA8yKQSnQS-sCeQ8RA_bU_ac2Z3');
+  let signingUp = false;
+
+  function mode() {
+    document.querySelectorAll('.new').forEach(e => e.hidden = !signingUp);
+    $('name').required = $('phone').required = signingUp;
+    $('go').textContent = signingUp ? 'Create account' : 'Log in';
+    $('swap').textContent = signingUp ? 'I already have an account' : 'New here? Create an account';
+  }
+
+  async function show() {
+    const { data: { session } } = await db.auth.getSession();
+    $('form').hidden = !!session;
+    $('home').hidden = !session;
+    $('msg').textContent = '';
+    if (!session) return;
+    const { data, error } = await db.from('profiles')
+      .select('full_name, role').eq('id', session.user.id).single();
+    if (error) { $('msg').textContent = error.message; return; }
+    $('hello').textContent = 'Welcome, ' + data.full_name;
+    $('who').textContent = 'You are signed in as a ' + data.role + '.';
+  }
+
+  $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
+  $('out').onclick = async () => { await db.auth.signOut(); show(); };
+  $('form').onsubmit = async e => {
+    e.preventDefault();
+    $('go').disabled = true;
+    $('msg').textContent = 'Please wait…';
+    const email = $('email').value.trim(), password = $('password').value;
+    const { data, error } = signingUp
+      ? await db.auth.signUp({ email, password, options: { data: {
+          full_name: $('name').value.trim(), phone: $('phone').value.trim(), role: $('role').value } } })
+      : await db.auth.signInWithPassword({ email, password });
+    $('go').disabled = false;
+    if (error) { $('msg').textContent = error.message; return; }
+    if (!data.session) { $('msg').textContent = 'Check your email to confirm your account, then log in.'; return; }
+    show();
+  };
+  mode();
+  show();
+}
+</script>
+</body>
+</html>
