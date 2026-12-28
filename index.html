@@ -57,7 +57,12 @@ button.link{background:none;color:var(--link)}
   <label>Email<input id="email" type="email" required autocomplete="email"></label>
   <label>Password<input id="password" type="password" required minlength="8"></label>
   <button id="go">Log in</button>
+  <button type="button" class="link" id="forgot">Forgot password?</button>
   <button type="button" class="link" id="swap">New here? Create an account</button>
+</form>
+<form id="reset" class="pane" hidden>
+  <label>New password<input id="newpass" type="password" required minlength="8" autocomplete="new-password"></label>
+  <button id="rsave">Save new password</button>
 </form>
 <div id="home" hidden>
   <h2 id="hello"></h2>
@@ -146,6 +151,8 @@ const $ = id => document.getElementById(id);
 if (!window.supabase) {
   $('msg').textContent = 'Could not load. Check your internet and refresh.';
 } else {
+  let recovering = location.hash.includes('type=recovery');
+  const linkFailed = location.hash.includes('error_description');
   const db = window.supabase.createClient(
     'https://jgsmoqyuolzthppeeuhm.supabase.co',
     'sb_publishable_IU4MfA8yKQSnQS-sCeQ8RA_bU_ac2Z3');
@@ -155,11 +162,19 @@ if (!window.supabase) {
     document.querySelectorAll('.new').forEach(e => e.hidden = !signingUp);
     $('name').required = $('phone').required = signingUp;
     $('go').textContent = signingUp ? 'Create account' : 'Log in';
+    $('forgot').hidden = signingUp;
     $('swap').textContent = signingUp ? 'I already have an account' : 'New here? Create an account';
   }
 
   async function show() {
     const { data: { session } } = await db.auth.getSession();
+    if (recovering && session) {
+      $('form').hidden = $('home').hidden = true;
+      $('reset').hidden = false;
+      $('msg').textContent = '';
+      return;
+    }
+    $('reset').hidden = true;
     $('form').hidden = !!session;
     $('home').hidden = !session;
     $('msg').textContent = '';
@@ -837,8 +852,34 @@ if (!window.supabase) {
     $('form').reset();
     show();
   };
+  db.auth.onAuthStateChange(event => {
+    if (event === 'PASSWORD_RECOVERY') { recovering = true; setTimeout(show, 0); }
+  });
+  $('forgot').onclick = async () => {
+    const email = $('email').value.trim();
+    if (!email || !$('email').checkValidity()) { $('msg').textContent = 'Type your email above, then tap Forgot password.'; return; }
+    $('forgot').disabled = true;
+    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    $('forgot').disabled = false;
+    $('msg').textContent = error ? 'Could not send the email: ' + error.message
+      : 'If that email has an account, a reset link has been sent. Check spam too.';
+  };
+  $('reset').onsubmit = async e => {
+    e.preventDefault();
+    $('rsave').disabled = true;
+    const { error } = await db.auth.updateUser({ password: $('newpass').value });
+    $('rsave').disabled = false;
+    if (error) { $('msg').textContent = error.message; return; }
+    recovering = false;
+    $('reset').reset();
+    history.replaceState(null, '', location.pathname);
+    await show();
+    $('msg').textContent = 'Password changed.';
+  };
   mode();
-  show();
+  show().then(() => {
+    if (linkFailed) $('msg').textContent = 'That reset link has expired or was already used. Request a new one.';
+  });
 }
 </script>
 </body>
