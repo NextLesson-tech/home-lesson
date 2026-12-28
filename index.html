@@ -49,6 +49,8 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .card>strong{display:block;font-size:16px;margin:4px 0}.card p{font-size:13px;margin-top:4px}
 .report .foot{font-size:11px;color:#5D5879;text-align:center}
 h3{margin:4px 0}
+label.check{flex-direction:row;align-items:flex-start;gap:10px;font-weight:500;font-size:14px}.check input{width:20px;height:20px;flex:none}
+#privacy{margin-top:16px;font-size:14px}#privacy a{color:var(--link)}#privacy summary{color:var(--link);font-weight:700;padding:8px 0}
 .welcome{display:flex;justify-content:space-between;align-items:center;gap:8px}.welcome h2{margin:0;font-size:20px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .grid>p{grid-column:1/-1;margin:0}
@@ -78,6 +80,7 @@ button.link{background:none;color:var(--link)}
   <label class="new">I am a<select id="role"><option value="tutor">Tutor</option><option value="parent">Parent</option></select></label>
   <label>Email<input id="email" type="email" required autocomplete="email"></label>
   <label>Password<input id="password" type="password" required minlength="8"></label>
+  <label class="new check"><input id="agreepriv" type="checkbox">I have read the privacy notice and agree to it</label>
   <button id="go">Log in</button>
   <button type="button" class="link" id="forgot">Forgot password?</button>
   <button type="button" class="link" id="swap">New here? Create an account</button>
@@ -92,6 +95,7 @@ button.link{background:none;color:var(--link)}
     <label>Student name<input id="sname" required pattern=".*\S.*"></label>
     <label>Class<input id="sclass" placeholder="JSS 2"></label>
     <label>Subjects (separate with commas)<input id="ssubject" placeholder="Mathematics, English"></label>
+    <label class="check"><input type="checkbox" required>The child’s parent or guardian permits me to record this information</label>
     <button id="save">Add student</button>
   </form>
   <form id="join" hidden>
@@ -165,6 +169,15 @@ button.link{background:none;color:var(--link)}
     </div>
   </section>
 </div>
+<details id="privacy">
+  <summary>Privacy notice</summary>
+  <p><b>What we collect:</b> your name, phone number and email; and for each child, name, class, subjects, lessons, scores, observations, attendance, fees and any payment proof uploaded.</p>
+  <p><b>Why:</b> so that tutors can record home lessons and parents can follow their child’s progress.</p>
+  <p><b>Who sees it:</b> the child’s tutor and linked parent. The app’s owner and the services that host the app can access stored data to run it.</p>
+  <p><b>Children:</b> add a child only with a parent’s or guardian’s permission.</p>
+  <p><b>Your choices:</b> you may ask to see, correct or delete your information. Email <a href="mailto:homelesson2027@gmail.com">homelesson2027@gmail.com</a>.</p>
+  <p>Hide account numbers and balances before uploading payment proof.</p>
+</details>
 <p id="msg" role="status">Loading…</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -184,7 +197,7 @@ if (!window.supabase) {
 
   function mode() {
     document.querySelectorAll('.new').forEach(e => e.hidden = !signingUp);
-    $('name').required = $('phone').required = signingUp;
+    $('name').required = $('phone').required = $('agreepriv').required = signingUp;
     $('go').textContent = signingUp ? 'Create account' : 'Log in';
     $('forgot').hidden = signingUp;
     $('swap').textContent = signingUp ? 'I already have an account' : 'New here? Create an account';
@@ -891,7 +904,7 @@ if (!window.supabase) {
     const email = $('email').value.trim(), password = $('password').value;
     const { data, error } = signingUp
       ? await db.auth.signUp({ email, password, options: { data: {
-          full_name: $('name').value.trim(), phone: $('phone').value.trim(), role: $('role').value } } })
+          full_name: $('name').value.trim(), phone: $('phone').value.trim(), role: $('role').value, privacy_agreed_at: new Date().toISOString() } } })
       : await db.auth.signInWithPassword({ email, password });
     $('go').disabled = false;
     if (error) { $('msg').textContent = error.message; return; }
