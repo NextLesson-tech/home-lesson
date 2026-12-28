@@ -107,7 +107,7 @@ button.link{background:none;color:var(--link)}
   <section id="detail" hidden>
     <button type="button" class="link" id="back">← Back</button>
     <h3 id="dname"></h3>
-    <div id="menu" class="grid"><button type="button" class="tile" id="tl" style="--c:#FFE7A3"><span class="ico">📘</span><strong>Lessons</strong></button><button type="button" class="tile" id="ta" style="--c:#C6F1DE"><span class="ico">📅</span><strong>Attendance</strong></button><button type="button" class="tile" id="tr" style="--c:#DCD5FF"><span class="ico">📊</span><strong>Report</strong></button><button type="button" class="tile" id="tf" style="--c:#FFD6C9"><span class="ico">💳</span><strong>Fees</strong></button><button type="button" class="tile" id="ts" style="--c:#E4E4EE"><span class="ico">⚙️</span><strong>Student settings</strong></button></div>
+    <div id="menu" class="grid"><button type="button" class="tile" id="tl" style="--c:#FFE7A3"><span class="ico">📘</span><strong>Lessons</strong></button><button type="button" class="tile" id="ta" style="--c:#C6F1DE"><span class="ico">📅</span><strong>Attendance</strong></button><button type="button" class="tile" id="tr" style="--c:#DCD5FF"><span class="ico">📊</span><strong>Report</strong></button><button type="button" class="tile" id="tf" style="--c:#FFD6C9"><span class="ico">💳</span><strong>Fees</strong></button><button type="button" class="tile" id="tu" style="--c:#FFC2BC"><span class="ico">🚫</span><strong>Can’t make it</strong></button><button type="button" class="tile" id="ts" style="--c:#E4E4EE"><span class="ico">⚙️</span><strong>Student settings</strong></button></div>
     <div id="spane" class="pane" hidden>
     <form id="subs" class="pane" hidden>
       <label>Subjects (separate with commas)<input id="esubs"></label>
@@ -117,6 +117,15 @@ button.link{background:none;color:var(--link)}
     <button type="button" id="wa" hidden>Send code on WhatsApp</button>
     <button type="button" class="link" id="unlink" hidden>Unlink parent</button>
     <button type="button" class="link danger" id="remove">Remove student</button>
+    </div>
+    <div id="upane" class="pane" hidden>
+      <form id="away" class="pane">
+        <label>Lesson date you will miss<input id="adate" type="date" required></label>
+        <label>Reason (optional)<input id="areason" maxlength="200"></label>
+        <label>Suggested new date and time (optional)<input id="anew" type="datetime-local"></label>
+        <button id="asave">Send notice</button>
+      </form>
+      <div id="aways"></div>
     </div>
     <div id="fpane" class="pane" hidden>
       <form id="fee" class="pane">
@@ -222,6 +231,7 @@ if (!window.supabase) {
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
     const tutor = data.role === 'tutor';
+    me = session.user.id;
     tutorName = data.full_name;
     isTutor = tutor;
     view(null);
@@ -229,7 +239,7 @@ if (!window.supabase) {
     await load(tutor);
   }
 
-  let current = null, isTutor = false, tutorName = '';
+  let current = null, me = '', isTutor = false, tutorName = '';
 
   function view(student) {
     current = student;
@@ -246,6 +256,8 @@ if (!window.supabase) {
     $('ts').hidden = !isTutor;
     openAttendance(s);
     openFees(s);
+    $('away').reset();
+    $('aways').replaceChildren();
     $('period').value = 'month';
     $('week').value = $('to').value = iso(new Date());
     $('rmonth').value = iso(new Date()).slice(0, 7);
@@ -302,7 +314,7 @@ if (!window.supabase) {
   let month, picked, marks = [];
 
   function tab(name) {
-    for (const n of ['l', 'a', 'r', 'f', 's']) $(n + 'pane').hidden = n !== name;
+    for (const n of ['l', 'a', 'r', 'f', 's', 'u']) $(n + 'pane').hidden = n !== name;
     $('menu').hidden = !!name;
     $('msg').textContent = '';
     shown = name;
@@ -759,6 +771,65 @@ if (!window.supabase) {
     if (current === s) { terms(s); fees(s); }
   };
 
+  const when = v => new Date(v).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  const day_ = v => new Date(v + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const message = (s, x) => (isTutor ? 'Tutor' : 'Parent') + ' notice: ' + s.name + ' will miss the lesson on ' + day_(x.lesson_date) + '.' +
+    (x.reason ? ' Reason: ' + x.reason + '.' : '') + (x.new_time ? ' Suggested new time: ' + when(x.new_time) + '.' : '') +
+    ' Please confirm in the app: ' + location.origin + location.pathname;
+
+  async function absences(s) {
+    const { data, error } = await db.from('absences').select('*').eq('student_id', s.id).order('lesson_date', { ascending: false });
+    if (current !== s) return;
+    if (error) { $('msg').textContent = 'Could not load notices. Check your internet.'; return; }
+    $('aways').replaceChildren();
+    for (const x of data) {
+      const card = document.createElement('div');
+      card.className = 'lesson pane';
+      const add = (tag, text) => {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        card.append(el);
+        return el;
+      };
+      const mine = x.created_by === me;
+      add('strong', day_(x.lesson_date));
+      add('span', (mine ? 'You' : isTutor ? 'The parent' : 'The tutor') + ' reported this. ' + (x.confirmed ? 'Confirmed ✓' : 'Awaiting confirmation'));
+      if (x.reason) add('span', 'Reason: ' + x.reason);
+      if (x.new_time) add('span', 'Suggested new time: ' + when(x.new_time));
+      const button = (label, run) => {
+        const b = add('button', label);
+        b.type = 'button';
+        b.onclick = async () => {
+          b.disabled = true;
+          const result = await run();
+          b.disabled = false;
+          if (!result) return;
+          if (result.error) { $('msg').textContent = result.error.message; return; }
+          absences(s);
+        };
+      };
+      if (!mine && !x.confirmed) button('Confirm', () => db.rpc('confirm_absence', { notice: x.id }));
+      if (mine && !x.confirmed) {
+        button('Alert on WhatsApp', () => { window.open('https://wa.me/?text=' + encodeURIComponent(message(s, x)), '_blank', 'noopener'); return null; });
+        button('Cancel notice', () => confirm('Cancel this notice?') ? db.from('absences').delete().eq('id', x.id) : null);
+      }
+      $('aways').append(card);
+    }
+  }
+
+  $('tu').onclick = () => { tab('u'); absences(current); };
+  $('away').onsubmit = async e => {
+    e.preventDefault();
+    const s = current;
+    if ($('adate').value < iso(new Date())) { $('msg').textContent = 'Choose today or a later date.'; return; }
+    $('asave').disabled = true;
+    const { error } = await db.from('absences').insert({ student_id: s.id, lesson_date: $('adate').value,
+      reason: $('areason').value.trim() || null, new_time: $('anew').value || null });
+    $('asave').disabled = false;
+    $('msg').textContent = error ? error.message : 'Notice saved. Tap Alert on WhatsApp to tell them now.';
+    if (!error && current === s) { $('away').reset(); absences(s); }
+  };
+
   async function lessons(s) {
     const { data, error } = await db.from('lessons').select('*')
       .eq('student_id', s.id).order('taught_on', { ascending: false });
@@ -843,6 +914,8 @@ if (!window.supabase) {
     if (error) { $('msg').textContent = error.message; return; }
     const paid = await db.from('payments').select('*');
     const payments = paid.data || [];
+    const gone = await db.from('absences').select('*');
+    const absences = gone.data || [];
     $('list').replaceChildren();
     const make = (icon, title, cls) => {
       const b = document.createElement('button'), i = document.createElement('span'), n = document.createElement('strong');
@@ -869,6 +942,8 @@ if (!window.supabase) {
         ? (own.some(x => x.status === 'pending') ? 'Payment proof to check' : late.length ? 'Fee overdue or due today' : '')
         : (s.fee_amount && !s.fee_agreed ? 'Please confirm the fee' : late.length ? 'Fee payment is due' : '');
       if (note) small(tile, note, 'due');
+      if (absences.some(x => x.student_id === s.id && !x.confirmed && x.created_by !== me && x.lesson_date >= iso(new Date())))
+        small(tile, 'Missed lesson notice', 'due');
       tile.onclick = () => openStudent(s);
       $('list').append(tile);
     }
