@@ -48,6 +48,17 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .card .row{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#5D5879}.row b{color:#1B1538}
 .card>strong{display:block;font-size:16px;margin:4px 0}.card p{font-size:13px;margin-top:4px}
 .report .foot{font-size:11px;color:#5D5879;text-align:center}
+h3{margin:4px 0}
+.welcome{display:flex;justify-content:space-between;align-items:center;gap:8px}.welcome h2{margin:0;font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid>p{grid-column:1/-1;margin:0}
+button.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:128px;padding:14px 8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:22px;overflow-wrap:anywhere}
+.tile small{font-weight:500;font-size:12px}.tile .due{color:#C2410C;font-weight:700}
+.ico{width:52px;height:52px;flex:none;border-radius:18px;background:var(--c,#DCD5FF);color:#1B1538;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800}
+button.tile.add{border:2px dashed var(--line);background:none}
+.field{margin-top:10px}.tag{display:inline-block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;border-radius:8px;padding:3px 8px;background:var(--c);color:#1B1538;margin-bottom:4px}
+.lesson .topic{font-size:18px}.danger{color:#C2410C!important}
+#msg{position:sticky;bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}#msg:empty{display:none}
 button.link{background:none;color:var(--link)}
 [hidden]{display:none!important}
 </style>
@@ -76,8 +87,7 @@ button.link{background:none;color:var(--link)}
   <button id="rsave">Save new password</button>
 </form>
 <div id="home" hidden>
-  <h2 id="hello"></h2>
-  <p id="who"></p>
+  <div class="welcome"><div><h2 id="hello"></h2><small id="who"></small></div><button type="button" class="link" id="out">Log out</button></div>
   <form id="add" hidden>
     <label>Student name<input id="sname" required pattern=".*\S.*"></label>
     <label>Class<input id="sclass" placeholder="JSS 2"></label>
@@ -89,10 +99,12 @@ button.link{background:none;color:var(--link)}
     <button id="link">Link my child</button>
   </form>
   <h3 id="heading">My students</h3>
-  <div id="list"></div>
+  <div id="list" class="grid"></div>
   <section id="detail" hidden>
-    <button type="button" class="link" id="back">← Back to list</button>
+    <button type="button" class="link" id="back">← Back</button>
     <h3 id="dname"></h3>
+    <div id="menu" class="grid"><button type="button" class="tile" id="tl" style="--c:#FFE7A3"><span class="ico">📘</span><strong>Lessons</strong></button><button type="button" class="tile" id="ta" style="--c:#C6F1DE"><span class="ico">📅</span><strong>Attendance</strong></button><button type="button" class="tile" id="tr" style="--c:#DCD5FF"><span class="ico">📊</span><strong>Report</strong></button><button type="button" class="tile" id="tf" style="--c:#FFD6C9"><span class="ico">💳</span><strong>Fees</strong></button><button type="button" class="tile" id="ts" style="--c:#E4E4EE"><span class="ico">⚙️</span><strong>Student settings</strong></button></div>
+    <div id="spane" class="pane" hidden>
     <form id="subs" class="pane" hidden>
       <label>Subjects (separate with commas)<input id="esubs"></label>
       <button id="ssave">Save subjects</button>
@@ -100,7 +112,8 @@ button.link{background:none;color:var(--link)}
     <p id="pcode"></p>
     <button type="button" id="wa" hidden>Send code on WhatsApp</button>
     <button type="button" class="link" id="unlink" hidden>Unlink parent</button>
-    <div class="tabs"><button type="button" id="tl">Lessons</button><button type="button" id="ta">Attendance</button><button type="button" id="tr">Report</button><button type="button" id="tf">Fees</button></div>
+    <button type="button" class="link danger" id="remove">Remove student</button>
+    </div>
     <div id="fpane" class="pane" hidden>
       <form id="fee" class="pane">
         <label>Monthly fee (₦)<input id="amount" type="number" min="1" step="any" required></label>
@@ -137,7 +150,8 @@ button.link{background:none;color:var(--link)}
     </div>
     <div id="lpane" class="pane">
     <p id="avg"></p>
-    <form id="log">
+    <button type="button" id="newlesson">+ New lesson</button>
+    <form id="log" class="pane" hidden>
       <label>Date<input id="ldate" type="date" required></label>
       <label id="wrap-subject">Subject<select id="lsubject" required></select></label>
       <label>Topic taught<input id="ltopic" required pattern=".*\S.*"></label>
@@ -150,7 +164,6 @@ button.link{background:none;color:var(--link)}
     <div id="lessons"></div>
     </div>
   </section>
-  <button id="out">Log out</button>
 </div>
 <p id="msg" role="status">Loading…</p>
 </main>
@@ -209,15 +222,15 @@ if (!window.supabase) {
     current = student;
     $('detail').hidden = !student;
     $('heading').hidden = $('list').hidden = !!student;
-    $('add').hidden = !!student || !isTutor;
-    $('join').hidden = !!student || isTutor;
+    $('add').hidden = $('join').hidden = true;
     $('msg').textContent = '';
   }
 
   async function openStudent(s) {
     view(s);
     $('dname').textContent = s.name;
-    tab('l');
+    tab(null);
+    $('ts').hidden = !isTutor;
     openAttendance(s);
     openFees(s);
     $('period').value = 'month';
@@ -230,7 +243,8 @@ if (!window.supabase) {
     $('esubs').value = s.subject || '';
     $('log').reset();
     fillSubjects(s);
-    $('log').hidden = !isTutor;
+    $('log').hidden = true;
+    $('newlesson').hidden = !isTutor;
     $('ldate').value = new Date().toLocaleDateString('en-CA');
     $('avg').textContent = '';
     $('lessons').textContent = 'Loading lessons…';
@@ -274,7 +288,15 @@ if (!window.supabase) {
   const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   let month, picked, marks = [];
 
-  function tab(name) { for (const n of ['l', 'a', 'r', 'f']) $(n + 'pane').hidden = n !== name; }
+  function tab(name) {
+    for (const n of ['l', 'a', 'r', 'f', 's']) $(n + 'pane').hidden = n !== name;
+    $('menu').hidden = !!name;
+    $('msg').textContent = '';
+    shown = name;
+  }
+  let shown = null;
+  $('ts').onclick = () => tab('s');
+  $('newlesson').onclick = () => { $('log').hidden = !$('log').hidden; };
   $('tl').onclick = () => tab('l');
   $('ta').onclick = () => { tab('a'); attendance(current); };
   $('tr').onclick = () => tab('r');
@@ -736,14 +758,21 @@ if (!window.supabase) {
     for (const l of data) {
       const card = document.createElement('div');
       card.className = 'lesson';
-      const lines = [l.taught_on + ': ' + (l.subject ? l.subject + ' – ' : '') + l.topic,
-        l.score !== null ? 'Score: ' + l.score + ' / ' + l.max_score : '',
-        l.homework ? 'Homework: ' + l.homework : '',
-        l.observation ? 'Observation: ' + l.observation : ''];
-      for (const text of lines.filter(Boolean)) {
-        const row = document.createElement('div');
-        row.textContent = text;
-        card.append(row);
+      const part = (tag, cls, text) => {
+        const el = document.createElement(tag);
+        el.className = cls;
+        el.textContent = text;
+        return el;
+      };
+      card.append(part('small', '', new Date(l.taught_on + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + (l.subject ? ' · ' + l.subject : '')),
+        part('div', '', ''), part('strong', 'topic', l.topic));
+      for (const [label, value, colour] of [['Score', l.score !== null ? l.score + ' / ' + l.max_score : '', '#DCD5FF'],
+        ['Homework', l.homework, '#FFE7A3'], ['Observation', l.observation, '#C6F1DE']]) {
+        if (!value) continue;
+        const field = part('div', 'field', ''), tag = part('span', 'tag', label);
+        tag.style.setProperty('--c', colour);
+        field.append(tag, part('div', '', value));
+        card.append(field);
       }
       if (isTutor) {
         const del = document.createElement('button');
@@ -761,7 +790,19 @@ if (!window.supabase) {
     }
   }
 
-  $('back').onclick = () => { view(null); load(isTutor); };
+  $('back').onclick = () => {
+    if (shown) { tab(null); return; }
+    view(null);
+    load(isTutor);
+  };
+  $('remove').onclick = async () => {
+    const s = current;
+    if (!confirm('Remove ' + s.name + ' and all their lessons?')) return;
+    const { error } = await db.from('students').delete().eq('id', s.id);
+    if (error) { $('msg').textContent = error.message; return; }
+    view(null);
+    load(isTutor);
+  };
   $('log').onsubmit = async e => {
     e.preventDefault();
     const s = current, score = $('lscore').value, max = $('lmax').value;
@@ -778,6 +819,7 @@ if (!window.supabase) {
     $('msg').textContent = error ? error.message : 'Lesson saved.';
     if (!error && current === s) {
       $('log').reset();
+      $('log').hidden = true;
       $('ldate').value = new Date().toLocaleDateString('en-CA');
       lessons(s);
     }
@@ -789,47 +831,41 @@ if (!window.supabase) {
     const paid = await db.from('payments').select('*');
     const payments = paid.data || [];
     $('list').replaceChildren();
-    if (!data.length) $('list').textContent = tutor
-      ? 'No students yet. Add your first one above.'
-      : 'No child linked yet. Enter the code from your tutor above.';
+    const make = (icon, title, cls) => {
+      const b = document.createElement('button'), i = document.createElement('span'), n = document.createElement('strong');
+      b.type = 'button';
+      b.className = 'tile ' + cls;
+      i.className = 'ico';
+      i.textContent = icon;
+      n.textContent = title;
+      b.append(i, n);
+      return b;
+    };
+    const small = (tile, text, cls) => {
+      const el = document.createElement('small');
+      el.textContent = text;
+      el.className = cls || '';
+      tile.append(el);
+    };
     for (const s of data) {
-      const row = document.createElement('div'), info = document.createElement('div');
-      const name = document.createElement('strong'), more = document.createElement('small');
-      row.className = 'student';
-      name.textContent = s.name;
-      more.textContent = [s.class, s.subject].filter(Boolean).join(', ');
-      info.append(name, more);
+      const tile = make(s.name.trim().slice(0, 2).toUpperCase(), s.name, '');
+      small(tile, [s.class, s.subject].filter(Boolean).join(', '));
       const own = payments.filter(x => x.student_id === s.id);
       const late = dueMonths(s).filter(m => m.due <= iso(new Date()) && !own.some(x => x.pay_month === m.key && x.status !== 'rejected'));
       const note = tutor
         ? (own.some(x => x.status === 'pending') ? 'Payment proof to check' : late.length ? 'Fee overdue or due today' : '')
         : (s.fee_amount && !s.fee_agreed ? 'Please confirm the fee' : late.length ? 'Fee payment is due' : '');
-      if (note) {
-        const warn = document.createElement('small');
-        warn.className = 'due';
-        warn.textContent = note;
-        info.append(warn);
-      }
-      row.append(info);
-      const open = document.createElement('button');
-      open.className = 'link';
-      open.textContent = 'Lessons';
-      open.onclick = () => openStudent(s);
-      row.append(open);
-      if (tutor) {
-        const del = document.createElement('button');
-        del.className = 'link';
-        del.textContent = 'Remove';
-        del.onclick = async () => {
-          if (!confirm('Remove ' + s.name + ' and all their lessons?')) return;
-          const { error } = await db.from('students').delete().eq('id', s.id);
-          if (error) { $('msg').textContent = error.message; return; }
-          load(tutor);
-        };
-        row.append(del);
-      }
-      $('list').append(row);
+      if (note) small(tile, note, 'due');
+      tile.onclick = () => openStudent(s);
+      $('list').append(tile);
     }
+    const form = tutor ? $('add') : $('join');
+    const plus = make('+', tutor ? 'Add student' : 'Link a child', 'add');
+    plus.onclick = () => {
+      form.hidden = !form.hidden;
+      if (!form.hidden) form.scrollIntoView({ behavior: 'smooth' });
+    };
+    $('list').append(plus);
   }
 
   $('add').onsubmit = async e => {
@@ -839,7 +875,7 @@ if (!window.supabase) {
       name: $('sname').value.trim(), class: $('sclass').value.trim(), subject: $('ssubject').value.trim() });
     $('save').disabled = false;
     $('msg').textContent = error ? error.message : 'Student added.';
-    if (!error) { $('add').reset(); load(true); }
+    if (!error) { $('add').reset(); $('add').hidden = true; load(true); }
   };
 
   $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
