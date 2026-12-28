@@ -29,6 +29,8 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .cal button.plan{border-color:var(--head)}
 .cal button.confirmed{background:#C6F1DE;color:#1B1538}.cal button.pending{background:#FFE7A3;color:#1B1538}.cal button.disputed{background:#FFC2BC;color:#1B1538}
 .cal button.picked{outline:3px solid #FF7A59}
+.report{background:#fff;color:#111;padding:14px;border-radius:14px;overflow-wrap:anywhere}
+.report h2,.report h3{margin:8px 0}.report p{margin:4px 0}.report div{border-top:1px solid #ccc;padding:8px 0;break-inside:avoid}
 button.link{background:none;color:var(--link)}
 [hidden]{display:none!important}
 </style>
@@ -66,7 +68,18 @@ button.link{background:none;color:var(--link)}
     <p id="pcode"></p>
     <button type="button" id="wa" hidden>Send code on WhatsApp</button>
     <button type="button" class="link" id="unlink" hidden>Unlink parent</button>
-    <div class="tabs"><button type="button" id="tl">Lessons</button><button type="button" id="ta">Attendance</button></div>
+    <div class="tabs"><button type="button" id="tl">Lessons</button><button type="button" id="ta">Attendance</button><button type="button" id="tr">Report</button></div>
+    <div id="rpane" class="pane" hidden>
+      <label>Period<select id="period"><option value="week">Weekly</option><option value="month" selected>Monthly</option><option value="custom">Custom dates</option></select></label>
+      <label id="wrap-week">Week ending<input id="week" type="date"></label>
+      <label id="wrap-month">Month<input id="rmonth" type="month"></label>
+      <label id="wrap-from">From<input id="from" type="date"></label>
+      <label id="wrap-to">To<input id="to" type="date"></label>
+      <button type="button" id="make">Create report</button>
+      <button type="button" id="share" hidden>Share on WhatsApp</button>
+      <button type="button" class="link" id="pdf" hidden>Download PDF</button>
+      <div id="preview"></div>
+    </div>
     <div id="apane" class="pane" hidden>
       <p id="sched"></p>
       <form id="plan">
@@ -99,6 +112,8 @@ button.link{background:none;color:var(--link)}
 <p id="msg" role="status">Loading…</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 if (!window.supabase) {
@@ -128,13 +143,14 @@ if (!window.supabase) {
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
     const tutor = data.role === 'tutor';
+    tutorName = data.full_name;
     isTutor = tutor;
     view(null);
     $('heading').textContent = tutor ? 'My students' : 'My children';
     await load(tutor);
   }
 
-  let current = null, isTutor = false;
+  let current = null, isTutor = false, tutorName = '';
 
   function view(student) {
     current = student;
@@ -148,8 +164,13 @@ if (!window.supabase) {
   async function openStudent(s) {
     view(s);
     $('dname').textContent = s.name;
-    tab(false);
+    tab('l');
     openAttendance(s);
+    $('period').value = 'month';
+    $('week').value = $('to').value = iso(new Date());
+    $('rmonth').value = iso(new Date()).slice(0, 7);
+    $('from').value = iso(new Date()).slice(0, 8) + '01';
+    periodFields();
     parentStatus(s);
     $('log').reset();
     $('log').hidden = !isTutor;
@@ -196,9 +217,129 @@ if (!window.supabase) {
   const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   let month, picked, marks = [];
 
-  function tab(att) { $('apane').hidden = !att; $('lpane').hidden = att; }
-  $('tl').onclick = () => tab(false);
-  $('ta').onclick = () => { tab(true); attendance(current); };
+  function tab(name) { for (const n of ['l', 'a', 'r']) $(n + 'pane').hidden = n !== name; }
+  $('tl').onclick = () => tab('l');
+  $('ta').onclick = () => { tab('a'); attendance(current); };
+  $('tr').onclick = () => tab('r');
+
+  let file = null, job = 0;
+  function clearReport() { job++; file = null; $('preview').replaceChildren(); $('share').hidden = $('pdf').hidden = true; }
+
+  async function makePdf(box, name) {
+    const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+    let y = 12;
+    for (const part of box.children) {
+      if (!part.textContent) continue;
+      const canvas = await window.html2canvas(part, { scale: 2, backgroundColor: '#ffffff' });
+      let w = 186, height = canvas.height * w / canvas.width;
+      if (height > 273) { w = w * 273 / height; height = 273; }
+      if (y + height > 285) { doc.addPage(); y = 12; }
+      doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 12, y, w, height);
+      y += height + 1;
+    }
+    return new File([doc.output('blob')], name, { type: 'application/pdf' });
+  }
+
+  function download() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  $('pdf').onclick = download;
+  $('share').onclick = async () => {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); }
+      catch (e) { if (e.name !== 'AbortError') $('msg').textContent = 'Sharing failed. Tap Download PDF and attach it in WhatsApp.'; }
+    } else {
+      download();
+      $('msg').textContent = 'This browser cannot share files. Attach the downloaded PDF in WhatsApp.';
+    }
+  };
+  function periodFields() {
+    const p = $('period').value;
+    $('wrap-week').hidden = p !== 'week';
+    $('wrap-month').hidden = p !== 'month';
+    $('wrap-from').hidden = $('wrap-to').hidden = p !== 'custom';
+    clearReport();
+  }
+  $('period').onchange = periodFields;
+  for (const id of ['week', 'rmonth', 'from', 'to']) $(id).onchange = clearReport;
+
+  function range() {
+    const p = $('period').value;
+    if (p === 'custom') return [$('from').value, $('to').value];
+    if (p === 'month') {
+      if (!$('rmonth').value) return ['', ''];
+      const [y, m] = $('rmonth').value.split('-').map(Number);
+      return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+    }
+    if (!$('week').value) return ['', ''];
+    const start = new Date($('week').value + 'T12:00');
+    start.setDate(start.getDate() - 6);
+    return [iso(start), $('week').value];
+  }
+
+  $('make').onclick = async () => {
+    const s = current, [from, to] = range();
+    clearReport();
+    if (!from || !to || from > to) { $('msg').textContent = 'Choose valid dates.'; return; }
+    $('make').disabled = true;
+    const [l, a] = await Promise.all([
+      db.from('lessons').select('*').eq('student_id', s.id).gte('taught_on', from).lte('taught_on', to).order('taught_on'),
+      db.from('attendance').select('*').eq('student_id', s.id).gte('lesson_date', from).lte('lesson_date', to)]);
+    $('make').disabled = false;
+    if (current !== s) return;
+    if (l.error || a.error) { $('msg').textContent = 'Could not create the report. Check your internet.'; return; }
+    $('msg').textContent = '';
+    const box = document.createElement('article');
+    box.className = 'report';
+    const add = (parent, tag, text) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    };
+    const count = status => a.data.filter(x => x.status === status).length;
+    const marks = l.data.filter(x => x.score !== null && x.max_score > 0).map(x => Math.round(x.score / x.max_score * 100));
+    add(box, 'h2', 'Progress report: ' + s.name);
+    add(box, 'p', [s.class, s.subject].filter(Boolean).join(', '));
+    add(box, 'p', 'Period: ' + from + ' to ' + to);
+    if (isTutor) add(box, 'p', 'Tutor: ' + tutorName);
+    add(box, 'h3', 'Attendance');
+    add(box, 'p', 'Lessons marked: ' + a.data.length + ' (confirmed ' + count('confirmed') +
+      ', awaiting parent ' + count('pending') + ', disputed ' + count('disputed') + ')');
+    add(box, 'h3', 'Test scores');
+    add(box, 'p', marks.length
+      ? 'Average: ' + Math.round(marks.reduce((t, n) => t + n, 0) / marks.length) + '%'
+      : 'No test scores in this period.');
+    if (marks.length > 1) {
+      const change = marks[marks.length - 1] - marks[marks.length - 2];
+      add(box, 'p', 'Latest score compared with the one before: ' + (change > 0 ? 'up' : change < 0 ? 'down' : 'no change'));
+    }
+    add(box, 'h3', 'Lessons and observations');
+    if (!l.data.length) add(box, 'p', 'No lessons recorded in this period.');
+    for (const x of l.data) {
+      const item = add(box, 'div', '');
+      add(item, 'strong', x.taught_on + ': ' + x.topic);
+      if (x.score !== null) add(item, 'p', 'Score: ' + x.score + ' / ' + x.max_score);
+      if (x.homework) add(item, 'p', 'Homework: ' + x.homework);
+      if (x.observation) add(item, 'p', 'Observation: ' + x.observation);
+    }
+    $('preview').replaceChildren(box);
+    const mine = job;
+    $('msg').textContent = 'Preparing PDF…';
+    try {
+      const made = await makePdf(box, (s.name + ' report ' + from + ' to ' + to).replace(/[\\/:*?"<>|]/g, '') + '.pdf');
+      if (mine !== job) return;
+      file = made;
+      $('share').hidden = $('pdf').hidden = false;
+      $('msg').textContent = '';
+    } catch (e) {
+      $('msg').textContent = 'Could not make the PDF. Check your internet, refresh and try again.';
+    }
+  };
 
   function openAttendance(s) {
     const now = new Date();
@@ -417,7 +558,7 @@ if (!window.supabase) {
   $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
   $('out').onclick = async () => {
     await db.auth.signOut({ scope: 'local' });
-    $('form').reset(); $('add').reset(); $('list').replaceChildren(); $('log').reset(); $('join').reset(); view(null);
+    $('form').reset(); $('add').reset(); $('list').replaceChildren(); $('log').reset(); $('join').reset(); clearReport(); view(null);
     signingUp = false; mode(); show();
   };
   $('form').onsubmit = async e => {
