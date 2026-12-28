@@ -47,6 +47,7 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .card{border:1px solid #DDD7F7;border-left:5px solid #3B22A8;border-radius:10px;padding:10px 12px}
 .card .row{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#5D5879}.row b{color:#1B1538}
 .card>strong{display:block;font-size:16px;margin:4px 0}.card p{font-size:13px;margin-top:4px}
+.report .chart[hidden]{display:none}
 .report .foot{font-size:11px;color:#5D5879;text-align:center}
 h3{margin:4px 0}
 label.check{flex-direction:row;align-items:flex-start;gap:10px;font-weight:500;font-size:14px}.check input{width:20px;height:20px;flex:none}
@@ -103,6 +104,7 @@ button.link{background:none;color:var(--link)}
     <button id="link">Link my child</button>
   </form>
   <h3 id="heading">My students</h3>
+  <p id="plan_" class="lesson" hidden></p>
   <div id="list" class="grid"></div>
   <section id="detail" hidden>
     <button type="button" class="link" id="back">← Back</button>
@@ -128,6 +130,7 @@ button.link{background:none;color:var(--link)}
       <div id="aways"></div>
     </div>
     <div id="fpane" class="pane" hidden>
+      <p id="feelock" class="lesson" hidden></p>
       <form id="fee" class="pane">
         <label>Monthly fee (₦)<input id="amount" type="number" min="1" step="any" required></label>
         <label>Payment day of the month (1 to 31)<input id="payday" type="number" min="1" max="31" required></label>
@@ -226,12 +229,13 @@ if (!window.supabase) {
     $('msg').textContent = '';
     if (!session) return;
     const { data, error } = await db.from('profiles')
-      .select('full_name, role').eq('id', session.user.id).single();
+      .select('full_name, role, premium_until').eq('id', session.user.id).single();
     if (error) { $('msg').textContent = 'Could not load your account. Check your internet and refresh.'; return; }
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
     const tutor = data.role === 'tutor';
     me = session.user.id;
+    until = data.premium_until || '';
     tutorName = data.full_name;
     isTutor = tutor;
     view(null);
@@ -239,7 +243,7 @@ if (!window.supabase) {
     await load(tutor);
   }
 
-  let current = null, me = '', isTutor = false, tutorName = '';
+  let current = null, until = '', premiumIds = new Set(), me = '', isTutor = false, tutorName = '';
 
   function view(student) {
     current = student;
@@ -262,6 +266,8 @@ if (!window.supabase) {
     $('week').value = $('to').value = iso(new Date());
     $('rmonth').value = iso(new Date()).slice(0, 7);
     $('from').value = iso(new Date()).slice(0, 8) + '01';
+    $('period').querySelector('[value=custom]').disabled = !isPremium(s);
+    $('period').querySelector('[value=custom]').textContent = isPremium(s) ? 'Custom dates' : 'Custom dates (Premium)';
     periodFields();
     parentStatus(s);
     $('subs').hidden = !isTutor;
@@ -446,13 +452,14 @@ if (!window.supabase) {
       const scores = add(box, 'div', '');
       add(scores, 'h3', name + ' · average ' + mean(list) + '%');
       const chart = add(scores, 'div', '', 'chart');
-      list.slice(-10).forEach(x => {
+      chart.hidden = !isPremium(s);
+      (isPremium(s) ? list.slice(-10) : []).forEach(x => {
         const col = add(chart, 'span', ''), pct = Math.round(x.score / x.max_score * 100);
         add(col, 'span', pct + '%');
         add(col, 'i', '').style.height = pct + 'px';
         add(col, 'span', nice(x.taught_on, false));
       });
-      if (list.length > 10) add(scores, 'p', 'The chart shows the latest 10 tests.');
+      if (isPremium(s) && list.length > 10) add(scores, 'p', 'The chart shows the latest 10 tests.');
       if (list.length > 1) {
         const [before, last] = list.slice(-2).map(x => Math.round(x.score / x.max_score * 100));
         const change = last - before;
@@ -632,8 +639,17 @@ if (!window.supabase) {
   };
 
   const money = n => '₦' + Number(n).toLocaleString('en-NG');
+  const isPremium = s => isTutor ? until >= iso(new Date()) : premiumIds.has(s.id);
+  function upgrade(label) {
+    const a = document.createElement('a');
+    a.textContent = label;
+    a.href = 'mailto:homelesson2027@gmail.com?subject=' + encodeURIComponent('Home Lesson Premium') +
+      '&body=' + encodeURIComponent('Please activate Premium for my account. My login email is: ');
+    a.style.cssText = 'color:var(--link);font-weight:700';
+    return a;
+  }
   function dueMonths(s) {
-    if (!s.fee_agreed || !s.fee_start) return [];
+    if (!isPremium(s) || !s.fee_agreed || !s.fee_start) return [];
     const now = new Date(), list = [];
     let [y, m] = s.fee_start.split('-').map(Number);
     m--;
@@ -651,7 +667,9 @@ if (!window.supabase) {
   }
 
   function openFees(s) {
-    $('fee').hidden = !isTutor;
+    $('fee').hidden = !isTutor || !isPremium(s);
+    $('feelock').hidden = isPremium(s);
+    $('feelock').replaceChildren(isTutor ? 'Fee tracking is a Premium feature. Old records stay visible. ' : 'Fee tracking is not active for this child.', ...(isTutor ? [upgrade('Get Premium')] : []));
     $('amount').value = s.fee_amount || '';
     $('payday').value = s.pay_day || '';
     $('months').replaceChildren();
@@ -663,7 +681,7 @@ if (!window.supabase) {
       ? (isTutor ? 'No fee set yet.' : 'Your tutor has not set a fee yet.')
       : money(s.fee_amount) + ' every month, due on day ' + s.pay_day + '. ' +
         (s.fee_agreed ? 'Agreed by parent ✓' : isTutor ? 'Waiting for the parent to confirm.' : 'Please confirm if you agree.');
-    $('agree').hidden = isTutor || !s.fee_amount || s.fee_agreed;
+    $('agree').hidden = isTutor || !s.fee_amount || s.fee_agreed || !isPremium(s);
   }
 
   async function fees(s) {
@@ -707,7 +725,7 @@ if (!window.supabase) {
             return reason === null ? null : db.rpc('decide_payment', { payment: x.id, ok: false, reason });
           }));
       }
-      if (!isTutor && s.fee_agreed && (!x || x.status === 'rejected')) {
+      if (!isTutor && isPremium(s) && s.fee_agreed && (!x || x.status === 'rejected')) {
         const label = document.createElement('label');
         label.textContent = 'Screenshot or receipt (hide account numbers and balances)';
         const input = document.createElement('input');
@@ -916,6 +934,11 @@ if (!window.supabase) {
     const payments = paid.data || [];
     const gone = await db.from('absences').select('*');
     const absences = gone.data || [];
+    const prem = await db.rpc('my_premium_students');
+    premiumIds = new Set(prem.data || []);
+    const paidUp = until >= iso(new Date());
+    $('plan_').hidden = !tutor;
+    if (tutor) $('plan_').replaceChildren(paidUp ? 'Premium active until ' + day_(until) + '. ' : 'Free plan: up to 3 students. ', upgrade(paidUp ? 'Renew' : 'Get Premium, ₦3,000 a month'));
     $('list').replaceChildren();
     const make = (icon, title, cls) => {
       const b = document.createElement('button'), i = document.createElement('span'), n = document.createElement('strong');
@@ -949,7 +972,10 @@ if (!window.supabase) {
     }
     const form = tutor ? $('add') : $('join');
     const plus = make('+', tutor ? 'Add student' : 'Link a child', 'add');
+    const full = tutor && !paidUp && data.length >= 3;
+    if (full) small(plus, 'Premium', 'due');
     plus.onclick = () => {
+      if (full) { $('msg').replaceChildren('The free plan allows 3 students. ', upgrade('Get Premium')); return; }
       form.hidden = !form.hidden;
       if (!form.hidden) form.scrollIntoView({ behavior: 'smooth' });
     };
