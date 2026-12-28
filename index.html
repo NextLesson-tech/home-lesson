@@ -63,7 +63,7 @@ button.link{background:none;color:var(--link)}
   <form id="add" hidden>
     <label>Student name<input id="sname" required pattern=".*\S.*"></label>
     <label>Class<input id="sclass" placeholder="JSS 2"></label>
-    <label>Subject<input id="ssubject" placeholder="Mathematics"></label>
+    <label>Subjects (separate with commas)<input id="ssubject" placeholder="Mathematics, English"></label>
     <button id="save">Add student</button>
   </form>
   <form id="join" hidden>
@@ -75,6 +75,10 @@ button.link{background:none;color:var(--link)}
   <section id="detail" hidden>
     <button type="button" class="link" id="back">← Back to list</button>
     <h3 id="dname"></h3>
+    <form id="subs" class="pane" hidden>
+      <label>Subjects (separate with commas)<input id="esubs"></label>
+      <button id="ssave">Save subjects</button>
+    </form>
     <p id="pcode"></p>
     <button type="button" id="wa" hidden>Send code on WhatsApp</button>
     <button type="button" class="link" id="unlink" hidden>Unlink parent</button>
@@ -107,6 +111,7 @@ button.link{background:none;color:var(--link)}
     <p id="avg"></p>
     <form id="log">
       <label>Date<input id="ldate" type="date" required></label>
+      <label id="wrap-subject">Subject<select id="lsubject" required></select></label>
       <label>Topic taught<input id="ltopic" required pattern=".*\S.*"></label>
       <label>Test score (optional)<input id="lscore" type="number" min="0" step="any"></label>
       <label>Out of<input id="lmax" type="number" min="1" step="any"></label>
@@ -182,7 +187,10 @@ if (!window.supabase) {
     $('from').value = iso(new Date()).slice(0, 8) + '01';
     periodFields();
     parentStatus(s);
+    $('subs').hidden = !isTutor;
+    $('esubs').value = s.subject || '';
     $('log').reset();
+    fillSubjects(s);
     $('log').hidden = !isTutor;
     $('ldate').value = new Date().toLocaleDateString('en-CA');
     $('avg').textContent = '';
@@ -342,29 +350,36 @@ if (!window.supabase) {
     if (count('pending') || count('disputed'))
       add(box, 'p', 'Attendance: ' + count('pending') + ' awaiting parent, ' + count('disputed') + ' disputed.');
 
-    const scores = add(box, 'div', '');
-    add(scores, 'h3', 'Test scores');
-    if (marks.length) {
+    const groups = grouped(tests, s);
+    if (!groups.size) {
+      const none = add(box, 'div', '');
+      add(none, 'h3', 'Test scores');
+      add(none, 'p', 'No test scores in this period.');
+    }
+    for (const [name, list] of groups) {
+      const scores = add(box, 'div', '');
+      add(scores, 'h3', name + ' · average ' + mean(list) + '%');
       const chart = add(scores, 'div', '', 'chart');
-      tests.slice(-10).forEach(x => {
+      list.slice(-10).forEach(x => {
         const col = add(chart, 'span', ''), pct = Math.round(x.score / x.max_score * 100);
         add(col, 'span', pct + '%');
         add(col, 'i', '').style.height = pct + 'px';
         add(col, 'span', nice(x.taught_on, false));
       });
-      if (marks.length > 10) add(scores, 'p', 'The chart shows the latest 10 tests.');
-      if (marks.length > 1) {
-        const change = marks[marks.length - 1] - marks[marks.length - 2];
+      if (list.length > 10) add(scores, 'p', 'The chart shows the latest 10 tests.');
+      if (list.length > 1) {
+        const [before, last] = list.slice(-2).map(x => Math.round(x.score / x.max_score * 100));
+        const change = last - before;
         add(scores, 'p', 'Latest test: ' + (change > 0 ? '▲ up ' + change + ' points' : change < 0 ? '▼ down ' + -change + ' points' : 'no change') + ' from the one before.');
       }
-    } else add(scores, 'p', 'No test scores in this period.');
+    }
 
     add(box, 'div', '').append(Object.assign(document.createElement('h3'), { textContent: 'Lessons and observations' }));
     if (!l.data.length) add(box, 'p', 'No lessons recorded in this period.');
     for (const x of l.data) {
       const card = add(add(box, 'div', ''), 'div', '', 'card');
       const row = add(card, 'div', '', 'row');
-      add(row, 'span', nice(x.taught_on));
+      add(row, 'span', nice(x.taught_on) + ' · ' + subjectOf(x, s));
       if (x.score !== null) add(row, 'b', 'Score ' + x.score + '/' + x.max_score);
       add(card, 'strong', x.topic);
       if (x.homework) add(card, 'p', 'Homework: ' + x.homework);
@@ -492,6 +507,44 @@ if (!window.supabase) {
     if (current === s) { schedule(s); draw(); }
   };
 
+  const subjectsOf = s => (s.subject || '').split(',').map(x => x.trim()).filter(Boolean);
+  const subjectOf = (x, s) => x.subject || (subjectsOf(s).length === 1 ? subjectsOf(s)[0] : 'Other');
+  function grouped(list, s) {
+    const groups = new Map();
+    for (const x of list) {
+      const name = subjectOf(x, s);
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(x);
+    }
+    return groups;
+  }
+  const mean = list => Math.round(list.reduce((t, x) => t + x.score / x.max_score * 100, 0) / list.length);
+
+  function fillSubjects(s) {
+    const list = subjectsOf(s);
+    const options = list.map(n => new Option(n, n));
+    if (list.length > 1) options.unshift(new Option('Choose a subject', ''));
+    $('lsubject').replaceChildren(...options);
+    $('lsubject').required = list.length > 0;
+    $('wrap-subject').hidden = !list.length;
+  }
+
+  $('subs').onsubmit = async e => {
+    e.preventDefault();
+    const s = current, subject = $('esubs').value.split(',').map(x => x.trim()).filter(Boolean).join(', ');
+    $('ssave').disabled = true;
+    const { error } = await db.from('students').update({ subject }).eq('id', s.id);
+    $('ssave').disabled = false;
+    $('msg').textContent = error ? error.message : 'Subjects saved.';
+    if (error) return;
+    s.subject = subject;
+    if (current !== s) return;
+    fillSubjects(s);
+    clearReport();
+    lessons(s);
+    load(isTutor);
+  };
+
   async function lessons(s) {
     const { data, error } = await db.from('lessons').select('*')
       .eq('student_id', s.id).order('taught_on', { ascending: false });
@@ -500,13 +553,11 @@ if (!window.supabase) {
     $('lessons').replaceChildren();
     if (!data.length) $('lessons').textContent = 'No lessons recorded yet.';
     const marks = data.filter(l => l.score !== null && l.max_score > 0);
-    $('avg').textContent = marks.length
-      ? 'Average test score: ' + Math.round(marks.reduce((t, l) => t + l.score / l.max_score * 100, 0) / marks.length) + '%'
-      : '';
+    $('avg').textContent = [...grouped(marks, s)].map(([name, list]) => name + ' average: ' + mean(list) + '%').join(' · ');
     for (const l of data) {
       const card = document.createElement('div');
       card.className = 'lesson';
-      const lines = [l.taught_on + ': ' + l.topic,
+      const lines = [l.taught_on + ': ' + (l.subject ? l.subject + ' – ' : '') + l.topic,
         l.score !== null ? 'Score: ' + l.score + ' / ' + l.max_score : '',
         l.homework ? 'Homework: ' + l.homework : '',
         l.observation ? 'Observation: ' + l.observation : ''];
@@ -541,7 +592,7 @@ if (!window.supabase) {
     }
     $('lsave').disabled = true;
     const { error } = await db.from('lessons').insert({
-      student_id: s.id, taught_on: $('ldate').value, topic: $('ltopic').value.trim(),
+      student_id: s.id, subject: $('lsubject').value || null, taught_on: $('ldate').value, topic: $('ltopic').value.trim(),
       score: score === '' ? null : Number(score), max_score: max === '' ? null : Number(max),
       homework: $('lhome').value.trim(), observation: $('lobs').value.trim() });
     $('lsave').disabled = false;
