@@ -29,8 +29,18 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .cal button.plan{border-color:var(--head)}
 .cal button.confirmed{background:#C6F1DE;color:#1B1538}.cal button.pending{background:#FFE7A3;color:#1B1538}.cal button.disputed{background:#FFC2BC;color:#1B1538}
 .cal button.picked{outline:3px solid #FF7A59}
-.report{background:#fff;color:#111;padding:14px;border-radius:14px;overflow-wrap:anywhere}
-.report h2,.report h3{margin:8px 0}.report p{margin:4px 0}.report div{border-top:1px solid #ccc;padding:8px 0;break-inside:avoid}
+.report{background:#fff;color:#1B1538;border-radius:14px;overflow:hidden;overflow-wrap:anywhere;line-height:1.4}
+.report>*{padding:10px 16px}.report h2,.report h3,.report p{margin:0}
+.report .top{background:#3B22A8;color:#fff;padding:20px 16px}.top small{color:#D9D2FF;font-weight:700}.top h2{font-size:26px;margin:4px 0}
+.report .tiles{display:flex;gap:8px;padding-top:14px}.tiles>div{flex:1;min-width:0;border-radius:12px;padding:10px 6px;text-align:center;font-size:12px}.tiles strong{display:block;font-size:24px}
+.report h3{font-size:15px;color:#3B22A8;border-bottom:2px solid #CFC6FF;padding-bottom:4px;margin-bottom:8px}
+.chart{display:flex;align-items:flex-end;gap:6px;background:#F6F3FF;border-radius:12px;padding:10px 8px}
+.chart>span{flex:1;min-width:0;max-width:60px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px}
+.chart i{display:block;width:100%;background:#3B22A8;border-radius:4px 4px 0 0;min-height:2px}
+.card{border:1px solid #DDD7F7;border-left:5px solid #3B22A8;border-radius:10px;padding:10px 12px}
+.card .row{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#5D5879}.row b{color:#1B1538}
+.card>strong{display:block;font-size:16px;margin:4px 0}.card p{font-size:13px;margin-top:4px}
+.report .foot{font-size:11px;color:#5D5879;text-align:center}
 button.link{background:none;color:var(--link)}
 [hidden]{display:none!important}
 </style>
@@ -228,7 +238,11 @@ if (!window.supabase) {
   async function makePdf(box, name) {
     const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
     let y = 12;
-    for (const part of box.children) {
+    const page = box.cloneNode(true);
+    page.style.cssText = 'position:absolute;left:-9999px;top:0;width:600px;border-radius:0';
+    document.body.append(page);
+    try {
+    for (const part of page.children) {
       if (!part.textContent) continue;
       const canvas = await window.html2canvas(part, { scale: 2, backgroundColor: '#ffffff' });
       let w = 186, height = canvas.height * w / canvas.width;
@@ -237,6 +251,7 @@ if (!window.supabase) {
       doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 12, y, w, height);
       y += height + 1;
     }
+    } finally { page.remove(); }
     return new File([doc.output('blob')], name, { type: 'application/pdf' });
   }
 
@@ -295,38 +310,67 @@ if (!window.supabase) {
     $('msg').textContent = '';
     const box = document.createElement('article');
     box.className = 'report';
-    const add = (parent, tag, text) => {
+    const add = (parent, tag, text, cls) => {
       const el = document.createElement(tag);
       el.textContent = text;
+      if (cls) el.className = cls;
       parent.append(el);
       return el;
     };
+    const nice = (d, year = true) => new Date(d + 'T12:00').toLocaleDateString('en-GB',
+      year ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
     const count = status => a.data.filter(x => x.status === status).length;
-    const marks = l.data.filter(x => x.score !== null && x.max_score > 0).map(x => Math.round(x.score / x.max_score * 100));
-    add(box, 'h2', 'Progress report: ' + s.name);
-    add(box, 'p', [s.class, s.subject].filter(Boolean).join(', '));
-    add(box, 'p', 'Period: ' + from + ' to ' + to);
-    if (isTutor) add(box, 'p', 'Tutor: ' + tutorName);
-    add(box, 'h3', 'Attendance');
-    add(box, 'p', 'Lessons marked: ' + a.data.length + ' (confirmed ' + count('confirmed') +
-      ', awaiting parent ' + count('pending') + ', disputed ' + count('disputed') + ')');
-    add(box, 'h3', 'Test scores');
-    add(box, 'p', marks.length
-      ? 'Average: ' + Math.round(marks.reduce((t, n) => t + n, 0) / marks.length) + '%'
-      : 'No test scores in this period.');
-    if (marks.length > 1) {
-      const change = marks[marks.length - 1] - marks[marks.length - 2];
-      add(box, 'p', 'Latest score compared with the one before: ' + (change > 0 ? 'up' : change < 0 ? 'down' : 'no change'));
+    const tests = l.data.filter(x => x.score !== null && x.max_score > 0);
+    const marks = tests.map(x => Math.round(x.score / x.max_score * 100));
+    const average = marks.length ? Math.round(marks.reduce((t, n) => t + n, 0) / marks.length) + '%' : '–';
+
+    const top = add(box, 'div', '', 'top');
+    add(top, 'small', 'HOME LESSON · PROGRESS REPORT');
+    add(top, 'h2', s.name);
+    add(top, 'p', [s.class, s.subject].filter(Boolean).join(' · '));
+    add(top, 'p', nice(from) + ' to ' + nice(to));
+    if (isTutor) add(top, 'p', 'Tutor: ' + tutorName);
+
+    const tiles = add(box, 'div', '', 'tiles');
+    for (const [value, label, colour] of [[l.data.length, 'Lessons recorded', '#FFE7A3'],
+      [count('confirmed') + '/' + a.data.length, 'Attendance confirmed', '#C6F1DE'], [average, 'Average score', '#FFD6C9']]) {
+      const tile = add(tiles, 'div', '');
+      tile.style.background = colour;
+      add(tile, 'strong', value);
+      add(tile, 'span', label);
     }
-    add(box, 'h3', 'Lessons and observations');
+    if (count('pending') || count('disputed'))
+      add(box, 'p', 'Attendance: ' + count('pending') + ' awaiting parent, ' + count('disputed') + ' disputed.');
+
+    const scores = add(box, 'div', '');
+    add(scores, 'h3', 'Test scores');
+    if (marks.length) {
+      const chart = add(scores, 'div', '', 'chart');
+      tests.slice(-10).forEach(x => {
+        const col = add(chart, 'span', ''), pct = Math.round(x.score / x.max_score * 100);
+        add(col, 'span', pct + '%');
+        add(col, 'i', '').style.height = pct + 'px';
+        add(col, 'span', nice(x.taught_on, false));
+      });
+      if (marks.length > 10) add(scores, 'p', 'The chart shows the latest 10 tests.');
+      if (marks.length > 1) {
+        const change = marks[marks.length - 1] - marks[marks.length - 2];
+        add(scores, 'p', 'Latest test: ' + (change > 0 ? '▲ up ' + change + ' points' : change < 0 ? '▼ down ' + -change + ' points' : 'no change') + ' from the one before.');
+      }
+    } else add(scores, 'p', 'No test scores in this period.');
+
+    add(box, 'div', '').append(Object.assign(document.createElement('h3'), { textContent: 'Lessons and observations' }));
     if (!l.data.length) add(box, 'p', 'No lessons recorded in this period.');
     for (const x of l.data) {
-      const item = add(box, 'div', '');
-      add(item, 'strong', x.taught_on + ': ' + x.topic);
-      if (x.score !== null) add(item, 'p', 'Score: ' + x.score + ' / ' + x.max_score);
-      if (x.homework) add(item, 'p', 'Homework: ' + x.homework);
-      if (x.observation) add(item, 'p', 'Observation: ' + x.observation);
+      const card = add(add(box, 'div', ''), 'div', '', 'card');
+      const row = add(card, 'div', '', 'row');
+      add(row, 'span', nice(x.taught_on));
+      if (x.score !== null) add(row, 'b', 'Score ' + x.score + '/' + x.max_score);
+      add(card, 'strong', x.topic);
+      if (x.homework) add(card, 'p', 'Homework: ' + x.homework);
+      if (x.observation) add(card, 'p', 'Tutor’s observation: ' + x.observation);
     }
+    add(box, 'p', 'Created with Home Lesson on ' + nice(iso(new Date())), 'foot');
     $('preview').replaceChildren(box);
     const mine = job;
     $('msg').textContent = 'Preparing PDF…';
