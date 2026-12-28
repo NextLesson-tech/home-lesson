@@ -22,13 +22,15 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .lesson{background:var(--card);border-radius:18px;padding:14px;margin-bottom:10px;overflow-wrap:anywhere}
 .pane{display:flex;flex-direction:column;gap:12px}
 .tabs{display:flex;gap:8px;align-items:center;justify-content:space-between}
-.tabs button{flex:1}.tabs strong{flex:3;text-align:center}
+.tabs button{flex:1;min-width:0;padding:12px 2px;font-size:14px}.tabs strong{flex:3;text-align:center}
 .days{display:flex;flex-wrap:wrap;gap:12px}.days label{flex-direction:row;align-items:center}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
 .cal button{padding:10px 0;border-radius:10px;border:2px solid transparent;background:var(--card);color:var(--ink)}
 .cal button.plan{border-color:var(--head)}
 .cal button.confirmed{background:#C6F1DE;color:#1B1538}.cal button.pending{background:#FFE7A3;color:#1B1538}.cal button.disputed{background:#FFC2BC;color:#1B1538}
 .cal button.picked{outline:3px solid #FF7A59}
+.student .due{color:#C2410C;font-weight:700}
+.lesson a{color:var(--link);font-weight:700}
 .report{background:#fff;color:#1B1538;border-radius:14px;overflow:hidden;overflow-wrap:anywhere;line-height:1.4}
 .report>*{padding:10px 16px}.report h2,.report h3,.report p{margin:0}
 .report .top{background:#3B22A8;color:#fff;padding:20px 16px}.top small{color:#D9D2FF;font-weight:700}.top h2{font-size:26px;margin:4px 0}
@@ -82,7 +84,17 @@ button.link{background:none;color:var(--link)}
     <p id="pcode"></p>
     <button type="button" id="wa" hidden>Send code on WhatsApp</button>
     <button type="button" class="link" id="unlink" hidden>Unlink parent</button>
-    <div class="tabs"><button type="button" id="tl">Lessons</button><button type="button" id="ta">Attendance</button><button type="button" id="tr">Report</button></div>
+    <div class="tabs"><button type="button" id="tl">Lessons</button><button type="button" id="ta">Attendance</button><button type="button" id="tr">Report</button><button type="button" id="tf">Fees</button></div>
+    <div id="fpane" class="pane" hidden>
+      <form id="fee" class="pane">
+        <label>Monthly fee (₦)<input id="amount" type="number" min="1" step="any" required></label>
+        <label>Payment day of the month (1 to 31)<input id="payday" type="number" min="1" max="31" required></label>
+        <button id="fsave">Save fee</button>
+      </form>
+      <p id="terms"></p>
+      <button type="button" id="agree" hidden>Confirm fee and date</button>
+      <div id="months" class="pane"></div>
+    </div>
     <div id="rpane" class="pane" hidden>
       <label>Period<select id="period"><option value="week">Weekly</option><option value="month" selected>Monthly</option><option value="custom">Custom dates</option></select></label>
       <label id="wrap-week">Week ending<input id="week" type="date"></label>
@@ -181,6 +193,7 @@ if (!window.supabase) {
     $('dname').textContent = s.name;
     tab('l');
     openAttendance(s);
+    openFees(s);
     $('period').value = 'month';
     $('week').value = $('to').value = iso(new Date());
     $('rmonth').value = iso(new Date()).slice(0, 7);
@@ -235,7 +248,7 @@ if (!window.supabase) {
   const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   let month, picked, marks = [];
 
-  function tab(name) { for (const n of ['l', 'a', 'r']) $(n + 'pane').hidden = n !== name; }
+  function tab(name) { for (const n of ['l', 'a', 'r', 'f']) $(n + 'pane').hidden = n !== name; }
   $('tl').onclick = () => tab('l');
   $('ta').onclick = () => { tab('a'); attendance(current); };
   $('tr').onclick = () => tab('r');
@@ -545,6 +558,146 @@ if (!window.supabase) {
     load(isTutor);
   };
 
+  const money = n => '₦' + Number(n).toLocaleString('en-NG');
+  function dueMonths(s) {
+    if (!s.fee_agreed || !s.fee_start) return [];
+    const now = new Date(), list = [];
+    let [y, m] = s.fee_start.split('-').map(Number);
+    m--;
+    while (list.length < 60) {
+      const day = Math.min(s.pay_day, new Date(y, m + 1, 0).getDate());
+      const due = iso(new Date(y, m, day));
+      if (due >= s.fee_start) {
+        if (list.length && new Date(y, m, 1) > now) break;
+        list.push({ key: iso(new Date(y, m, 1)), due });
+      }
+      m++;
+      if (m > 11) { m = 0; y++; }
+    }
+    return list;
+  }
+
+  function openFees(s) {
+    $('fee').hidden = !isTutor;
+    $('amount').value = s.fee_amount || '';
+    $('payday').value = s.pay_day || '';
+    $('months').replaceChildren();
+    terms(s);
+  }
+
+  function terms(s) {
+    $('terms').textContent = !s.fee_amount
+      ? (isTutor ? 'No fee set yet.' : 'Your tutor has not set a fee yet.')
+      : money(s.fee_amount) + ' every month, due on day ' + s.pay_day + '. ' +
+        (s.fee_agreed ? 'Agreed by parent ✓' : isTutor ? 'Waiting for the parent to confirm.' : 'Please confirm if you agree.');
+    $('agree').hidden = isTutor || !s.fee_amount || s.fee_agreed;
+  }
+
+  async function fees(s) {
+    const { data, error } = await db.from('payments').select('*').eq('student_id', s.id);
+    if (current !== s) return;
+    if (error) { $('msg').textContent = 'Could not load payments. Check your internet.'; return; }
+    const rows = dueMonths(s);
+    for (const x of data) if (!rows.some(r => r.key === x.pay_month)) rows.push({ key: x.pay_month });
+    rows.sort((a, b) => b.key.localeCompare(a.key));
+    const cards = [];
+    for (const r of rows) {
+      const x = data.find(x => x.pay_month === r.key);
+      const card = document.createElement('div');
+      card.className = 'lesson pane';
+      const title = document.createElement('strong');
+      title.textContent = new Date(r.key + 'T12:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+      const state = document.createElement('span');
+      const today = iso(new Date());
+      state.textContent = !x ? (r.due < today ? 'Overdue since ' + r.due : r.due === today ? 'Due today' : 'Due on ' + r.due)
+        : x.status === 'paid' ? 'Paid ✓ ' + money(x.amount)
+        : x.status === 'pending' ? 'Proof sent, awaiting tutor'
+        : 'Proof rejected' + (x.note ? ': ' + x.note : '');
+      card.append(title, state);
+      if (x) {
+        const link = await db.storage.from('proofs').createSignedUrl(x.proof_path, 3600);
+        if (link.data) {
+          const a = document.createElement('a');
+          a.href = link.data.signedUrl;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = 'View payment proof';
+          card.append(a);
+        }
+      }
+      if (isTutor && x && x.status === 'pending') {
+        card.append(
+          action('Money received: mark paid', () => confirm('Have you checked that the money arrived?')
+            ? db.rpc('decide_payment', { payment: x.id, ok: true, reason: null }) : null),
+          action('Reject proof', () => {
+            const reason = prompt('Why are you rejecting it?');
+            return reason === null ? null : db.rpc('decide_payment', { payment: x.id, ok: false, reason });
+          }));
+      }
+      if (!isTutor && s.fee_agreed && (!x || x.status === 'rejected')) {
+        const label = document.createElement('label');
+        label.textContent = 'Screenshot or receipt (hide account numbers and balances)';
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/jpeg,image/png,image/webp,application/pdf';
+        label.append(input);
+        card.append(label, action('Upload proof', async () => {
+          const file = input.files[0];
+          if (!file) return { error: { message: 'Choose a file first.' } };
+          if (file.size > 5 * 1024 * 1024) return { error: { message: 'The file must be under 5 MB.' } };
+          const path = s.id + '/' + crypto.randomUUID() + '.' + file.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '');
+          const up = await db.storage.from('proofs').upload(path, file);
+          if (up.error) return up;
+          return db.rpc('submit_payment', { child: s.id, for_month: r.key, path });
+        }));
+      }
+      cards.push(card);
+    }
+    if (current === s) $('months').replaceChildren(...cards);
+  }
+
+  function action(label, run) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.onclick = async () => {
+      const s = current;
+      b.disabled = true;
+      const result = await run();
+      b.disabled = false;
+      if (!result) return;
+      $('msg').textContent = result.error ? result.error.message : 'Done.';
+      if (!result.error && current === s) fees(s);
+    };
+    return b;
+  }
+
+  $('tf').onclick = () => { tab('f'); fees(current); };
+  $('fee').onsubmit = async e => {
+    e.preventDefault();
+    const s = current, change = { fee_amount: Number($('amount').value), pay_day: Number($('payday').value) };
+    const changed = change.fee_amount !== Number(s.fee_amount) || change.pay_day !== s.pay_day;
+    $('fsave').disabled = true;
+    const { error } = await db.from('students').update(change).eq('id', s.id);
+    $('fsave').disabled = false;
+    $('msg').textContent = error ? error.message : changed ? 'Fee saved. The parent needs to confirm it.' : 'Fee saved.';
+    if (error) return;
+    Object.assign(s, change);
+    if (changed) s.fee_agreed = false;
+    if (current === s) { terms(s); fees(s); }
+  };
+  $('agree').onclick = async () => {
+    const s = current;
+    $('agree').disabled = true;
+    const { error } = await db.rpc('agree_fee', { child: s.id, amount: s.fee_amount, day: s.pay_day });
+    $('agree').disabled = false;
+    $('msg').textContent = error ? error.message : 'Fee confirmed.';
+    if (error) return;
+    s.fee_agreed = true;
+    s.fee_start = s.fee_start || iso(new Date());
+    if (current === s) { terms(s); fees(s); }
+  };
+
   async function lessons(s) {
     const { data, error } = await db.from('lessons').select('*')
       .eq('student_id', s.id).order('taught_on', { ascending: false });
@@ -582,7 +735,7 @@ if (!window.supabase) {
     }
   }
 
-  $('back').onclick = () => view(null);
+  $('back').onclick = () => { view(null); load(isTutor); };
   $('log').onsubmit = async e => {
     e.preventDefault();
     const s = current, score = $('lscore').value, max = $('lmax').value;
@@ -605,8 +758,10 @@ if (!window.supabase) {
   };
 
   async function load(tutor) {
-    const { data, error } = await db.from('students').select('id, name, class, subject, parent_id, link_code, lesson_days, start_time, end_time').order('name');
+    const { data, error } = await db.from('students').select('id, name, class, subject, parent_id, link_code, lesson_days, start_time, end_time, fee_amount, pay_day, fee_agreed, fee_start').order('name');
     if (error) { $('msg').textContent = error.message; return; }
+    const paid = await db.from('payments').select('*');
+    const payments = paid.data || [];
     $('list').replaceChildren();
     if (!data.length) $('list').textContent = tutor
       ? 'No students yet. Add your first one above.'
@@ -618,6 +773,17 @@ if (!window.supabase) {
       name.textContent = s.name;
       more.textContent = [s.class, s.subject].filter(Boolean).join(', ');
       info.append(name, more);
+      const own = payments.filter(x => x.student_id === s.id);
+      const late = dueMonths(s).filter(m => m.due <= iso(new Date()) && !own.some(x => x.pay_month === m.key && x.status !== 'rejected'));
+      const note = tutor
+        ? (own.some(x => x.status === 'pending') ? 'Payment proof to check' : late.length ? 'Fee overdue or due today' : '')
+        : (s.fee_amount && !s.fee_agreed ? 'Please confirm the fee' : late.length ? 'Fee payment is due' : '');
+      if (note) {
+        const warn = document.createElement('small');
+        warn.className = 'due';
+        warn.textContent = note;
+        info.append(warn);
+      }
       row.append(info);
       const open = document.createElement('button');
       open.className = 'link';
