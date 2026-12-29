@@ -129,6 +129,7 @@ button.link{background:none;color:var(--link)}
     <button type="button" id="paid">I have paid: send receipt</button>
     <small>If Premium ends, your records stay visible.</small>
   </section>
+  <button type="button" class="link" id="remind" hidden>🔔 Turn on reminders</button>
   <h3 id="heading">My students</h3>
   <div id="list" class="grid"></div>
   <section id="detail" hidden>
@@ -314,6 +315,7 @@ if (!window.supabase) {
     await load(tutor);
     view(null);
     sendQueue();
+    reminderButton();
   }
 
   let isAdmin = false, allTutors = [], parents = 0;
@@ -1032,6 +1034,32 @@ if (!window.supabase) {
   }
   window.addEventListener('online', sendQueue);
 
+  const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const currentSub = async () => canPush ? (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;
+  async function reminderButton() {
+    const sub = await currentSub().catch(() => null);
+    $('remind').hidden = !canPush || !!sub;
+    if (sub) db.rpc('save_push', { sub: sub.toJSON() });
+  }
+  $('remind').onclick = async () => {
+    try {
+      if (await Notification.requestPermission() !== 'granted') {
+        $('msg').textContent = 'Allow notifications for this site in your browser settings.';
+        return;
+      }
+      const { data, error } = await db.functions.invoke('notify?key=1', { method: 'GET' });
+      if (error) throw error;
+      const raw = atob(data.key.replace(/-/g, '+').replace(/_/g, '/'));
+      await navigator.serviceWorker.register('sw.js');
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+      const saved = await db.rpc('save_push', { sub: sub.toJSON() });
+      if (saved.error) throw saved.error;
+      $('remind').hidden = true;
+      $('msg').textContent = 'Reminders are on for this phone.';
+    } catch (e) { $('msg').textContent = 'Could not turn on reminders: ' + e.message; }
+  };
+
   async function lessons(s) {
     const { data, error } = await db.from('lessons').select('*')
       .eq('student_id', s.id).order('taught_on', { ascending: false });
@@ -1183,6 +1211,10 @@ if (!window.supabase) {
 
   $('swap').onclick = () => { signingUp = !signingUp; $('msg').textContent = ''; mode(); };
   $('out').onclick = async () => {
+    try {
+      const sub = await currentSub();
+      if (sub) { await db.rpc('remove_push', { address: sub.endpoint }); await sub.unsubscribe(); }
+    } catch (e) {}
     await db.auth.signOut({ scope: 'local' });
     $('form').reset(); $('add').reset(); $('list').replaceChildren(); $('log').reset(); $('join').reset(); clearReport(); view(null);
     signingUp = false; mode(); show();
