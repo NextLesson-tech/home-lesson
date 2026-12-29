@@ -166,7 +166,8 @@ button.link{background:none;color:var(--link)}
       <div id="months" class="pane"></div>
     </div>
     <div id="rpane" class="pane" hidden>
-      <label>Period<select id="period"><option value="week">Weekly</option><option value="month" selected>Monthly</option><option value="custom">Custom dates</option></select></label>
+      <form id="brandform" class="pane" hidden><label>Your lesson brand name on reports (Premium)<input id="brand" maxlength="60" placeholder="e.g. Bright Minds Tutorials"></label><button class="link">Save brand name</button></form>
+      <label>Period<select id="period"><option value="week">Weekly</option><option value="month" selected>Monthly</option><option value="term">Term (last 3 months)</option><option value="custom">Custom dates</option></select></label>
       <label id="wrap-week">Week ending<input id="week" type="date"></label>
       <label id="wrap-month">Month<input id="rmonth" type="month"></label>
       <label id="wrap-from">From<input id="from" type="date"></label>
@@ -199,6 +200,7 @@ button.link{background:none;color:var(--link)}
       <label>Test score (optional)<input id="lscore" type="number" min="0" step="any"></label>
       <label>Out of<input id="lmax" type="number" min="1" step="any"></label>
       <label>Homework<input id="lhome"></label>
+      <label>Topic understanding<select id="lmastery"><option value="">Not assessed</option><option>Mastered</option><option>Needs work</option></select></label>
       <label>Your observation<textarea id="lobs" rows="3"></textarea></label>
       <button id="lsave">Save lesson</button>
     </form>
@@ -286,12 +288,14 @@ if (!window.supabase) {
     $('msg').textContent = '';
     if (!session) return;
     const { data, error } = await db.from('profiles')
-      .select('full_name, role, premium_until, suspended').eq('id', session.user.id).single();
+      .select('full_name, role, premium_until, suspended, brand').eq('id', session.user.id).single();
     if (error) { $('msg').textContent = 'Could not load your account. Check your internet and refresh.'; return; }
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
     const tutor = data.role === 'tutor';
     me = session.user.id;
+    brand = data.brand || '';
+    $('brand').value = brand;
     myEmail = session.user.email || '';
     until = data.premium_until || '';
     tutorName = data.full_name;
@@ -309,6 +313,7 @@ if (!window.supabase) {
     isAdmin = admin.data === true;
     await load(tutor);
     view(null);
+    sendQueue();
   }
 
   let isAdmin = false, allTutors = [], parents = 0;
@@ -368,7 +373,7 @@ if (!window.supabase) {
     if (!cards.length) $('tutors').textContent = 'No tutors found.';
   }
 
-  let current = null, until = '', premiumIds = new Set(), me = '', isTutor = false, tutorName = '';
+  let current = null, brand = '', until = '', premiumIds = new Set(), me = '', isTutor = false, tutorName = '';
 
   function view(student) {
     current = student;
@@ -396,7 +401,9 @@ if (!window.supabase) {
     $('rmonth').value = iso(new Date()).slice(0, 7);
     $('from').value = iso(new Date()).slice(0, 8) + '01';
     $('period').querySelector('[value=custom]').disabled = !isPremium(s);
+    $('period').querySelector('[value=term]').disabled = !isPremium(s);
     $('period').querySelector('[value=custom]').textContent = isPremium(s) ? 'Custom dates' : 'Custom dates (Premium)';
+    $('brandform').hidden = !isTutor || !isPremium(s);
     periodFields();
     parentStatus(s);
     $('subs').hidden = !isTutor;
@@ -519,12 +526,24 @@ if (!window.supabase) {
       const [y, m] = $('rmonth').value.split('-').map(Number);
       return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
     }
+    if (p === 'term') {
+      const from3 = new Date();
+      from3.setMonth(from3.getMonth() - 3);
+      return [iso(from3), iso(new Date())];
+    }
     if (!$('week').value) return ['', ''];
     const start = new Date($('week').value + 'T12:00');
     start.setDate(start.getDate() - 6);
     return [iso(start), $('week').value];
   }
 
+  $('brandform').onsubmit = async e => {
+    e.preventDefault();
+    const value = $('brand').value.trim();
+    const { error } = await db.from('profiles').update({ brand: value }).eq('id', me);
+    $('msg').textContent = error ? error.message : 'Brand name saved.';
+    if (!error) { brand = value; clearReport(); }
+  };
   $('make').onclick = async () => {
     const s = current, [from, to] = range();
     clearReport();
@@ -554,7 +573,7 @@ if (!window.supabase) {
     const average = marks.length ? Math.round(marks.reduce((t, n) => t + n, 0) / marks.length) + '%' : '–';
 
     const top = add(box, 'div', '', 'top');
-    add(top, 'small', 'HOME LESSON · PROGRESS REPORT');
+    add(top, 'small', (isTutor && isPremium(s) && brand ? brand.toUpperCase() : 'HOME LESSON') + ' · PROGRESS REPORT');
     add(top, 'h2', s.name);
     add(top, 'p', [s.class, s.subject].filter(Boolean).join(' · '));
     add(top, 'p', nice(from) + ' to ' + nice(to));
@@ -604,6 +623,7 @@ if (!window.supabase) {
       add(row, 'span', nice(x.taught_on) + ' · ' + subjectOf(x, s));
       if (x.score !== null) add(row, 'b', 'Score ' + x.score + '/' + x.max_score);
       add(card, 'strong', x.topic);
+      if (x.mastery) add(card, 'p', 'Understanding: ' + x.mastery);
       if (x.homework) add(card, 'p', 'Homework: ' + x.homework);
       if (x.observation) add(card, 'p', 'Tutor’s observation: ' + x.observation);
     }
@@ -991,6 +1011,27 @@ if (!window.supabase) {
     if (!error && current === s) { $('away').reset(); absences(s); }
   };
 
+  const queue = () => { try { return JSON.parse(localStorage.getItem('queue-' + me)) || []; } catch (e) { return []; } };
+  const setQueue = list => localStorage.setItem('queue-' + me, JSON.stringify(list));
+  let sending = false;
+  async function sendQueue() {
+    if (sending || !me || !navigator.onLine || !queue().length) return;
+    sending = true;
+    let sent = 0;
+    for (const lesson of queue()) {
+      const { error } = await db.from('lessons').insert(lesson);
+      if (error && error.code !== '23505') { $('msg').textContent = 'A saved lesson could not be sent: ' + error.message; continue; }
+      setQueue(queue().filter(x => x.id !== lesson.id));
+      sent++;
+    }
+    sending = false;
+    if (sent) {
+      $('msg').textContent = sent + ' saved lesson(s) sent.';
+      if (current) lessons(current);
+    }
+  }
+  window.addEventListener('online', sendQueue);
+
   async function lessons(s) {
     const { data, error } = await db.from('lessons').select('*')
       .eq('student_id', s.id).order('taught_on', { ascending: false });
@@ -1012,7 +1053,7 @@ if (!window.supabase) {
       card.append(part('small', '', new Date(l.taught_on + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + (l.subject ? ' · ' + l.subject : '')),
         part('div', '', ''), part('strong', 'topic', l.topic));
       for (const [label, value, colour] of [['Score', l.score !== null ? l.score + ' / ' + l.max_score : '', '#DCD5FF'],
-        ['Homework', l.homework, '#FFE7A3'], ['Observation', l.observation, '#C6F1DE']]) {
+        ['Understanding', l.mastery, '#FFD6C9'], ['Homework', l.homework, '#FFE7A3'], ['Observation', l.observation, '#C6F1DE']]) {
         if (!value) continue;
         const field = part('div', 'field', ''), tag = part('span', 'tag', label);
         tag.style.setProperty('--c', colour);
@@ -1056,12 +1097,17 @@ if (!window.supabase) {
       return;
     }
     $('lsave').disabled = true;
-    const { error } = await db.from('lessons').insert({
+    const lesson = { id: crypto.randomUUID(),
       student_id: s.id, subject: $('lsubject').value || null, taught_on: $('ldate').value, topic: $('ltopic').value.trim(),
       score: score === '' ? null : Number(score), max_score: max === '' ? null : Number(max),
-      homework: $('lhome').value.trim(), observation: $('lobs').value.trim() });
+      homework: $('lhome').value.trim(), mastery: $('lmastery').value || null, observation: $('lobs').value.trim() };
+    let { error } = navigator.onLine ? await db.from('lessons').insert(lesson) : { error: { message: 'Failed to fetch' } };
+    let kept = false;
+    if (error && /fetch|network/i.test(error.message)) {
+      try { setQueue([...queue(), lesson]); kept = true; error = null; } catch (e) {}
+    }
     $('lsave').disabled = false;
-    $('msg').textContent = error ? error.message : 'Lesson saved.';
+    $('msg').textContent = error ? error.message : kept ? 'No network. Lesson kept on this phone and will be sent later.' : 'Lesson saved.';
     if (!error && current === s) {
       $('log').reset();
       $('log').hidden = true;
