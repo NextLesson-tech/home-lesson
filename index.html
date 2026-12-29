@@ -1038,11 +1038,21 @@ if (!window.supabase) {
   const currentSub = async () => canPush ? (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;
   async function reminderButton() {
     const sub = await currentSub().catch(() => null);
-    $('remind').hidden = !canPush || !!sub;
+    $('remind').hidden = !canPush;
+    $('remind').textContent = sub ? '🔕 Turn off reminders' : '🔔 Turn on reminders';
     if (sub) db.rpc('save_push', { sub: sub.toJSON() });
   }
   $('remind').onclick = async () => {
     try {
+      const old = await currentSub();
+      if (old) {
+        const gone = await db.rpc('remove_push', { address: old.endpoint });
+        if (gone.error) throw gone.error;
+        await old.unsubscribe();
+        await reminderButton();
+        $('msg').textContent = 'Reminders are off for this phone.';
+        return;
+      }
       if (await Notification.requestPermission() !== 'granted') {
         $('msg').textContent = 'Allow notifications for this site in your browser settings.';
         return;
@@ -1055,9 +1065,9 @@ if (!window.supabase) {
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
       const saved = await db.rpc('save_push', { sub: sub.toJSON() });
       if (saved.error) throw saved.error;
-      $('remind').hidden = true;
+      $('remind').textContent = '🔕 Turn off reminders';
       $('msg').textContent = 'Reminders are on for this phone.';
-    } catch (e) { $('msg').textContent = 'Could not turn on reminders: ' + e.message; }
+    } catch (e) { $('msg').textContent = 'Could not change reminders: ' + e.message; }
   };
 
   async function lessons(s) {
