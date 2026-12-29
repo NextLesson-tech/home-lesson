@@ -64,6 +64,21 @@ button.tile.add{border:2px dashed var(--line);background:none}
 .field{margin-top:10px}.tag{display:inline-block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;border-radius:8px;padding:3px 8px;background:var(--c);color:#1B1538;margin-bottom:4px}
 .lesson .topic{font-size:18px}.danger{color:#C2410C!important}
 #msg{position:sticky;bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}#msg:empty{display:none}
+button{transition:transform .12s,filter .12s;-webkit-tap-highlight-color:transparent}
+button:active{transform:scale(.96);filter:brightness(.92)}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+#home section,.pane,#menu,#list,#form,#summary{animation:in .25s ease-out}
+@keyframes grow{from{transform:scaleY(0)}}
+#preview .chart i{transform-origin:bottom;animation:grow .7s ease-out}
+.ico.ring{width:64px;height:64px;border-radius:50%;background:conic-gradient(#12976A calc(var(--p)*1%),var(--line) 0);position:relative;isolation:isolate}
+.ico.ring::before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--card);z-index:-1}
+.ico.ring{color:var(--ink);font-size:18px}
+#summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#summary button{background:var(--c);color:#1B1538;padding:10px 4px;font-size:12px;font-weight:700}
+#summary strong{display:block;font-size:24px}#summary button.on{outline:3px solid var(--head)}
+@keyframes shimmer{50%{opacity:.45}}
+.skeleton{min-height:128px;border-radius:22px;background:var(--line);animation:shimmer 1.1s infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 button.link{background:none;color:var(--link)}
 [hidden]{display:none!important}
 </style>
@@ -130,6 +145,7 @@ button.link{background:none;color:var(--link)}
     <small>If Premium ends, your records stay visible.</small>
   </section>
   <button type="button" class="link" id="remind" hidden>🔔 Turn on reminders</button>
+  <div id="summary" hidden></div>
   <h3 id="heading">My students</h3>
   <div id="list" class="grid"></div>
   <section id="detail" hidden>
@@ -306,7 +322,7 @@ if (!window.supabase) {
     if (data.suspended) {
       view(null);
       $('list').replaceChildren();
-      $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = true;
+      $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = $('summary').hidden = true;
       $('msg').textContent = 'This account is suspended. Email homelesson2027@gmail.com.';
       return;
     }
@@ -321,7 +337,7 @@ if (!window.supabase) {
   let isAdmin = false, allTutors = [], parents = 0;
   $('adminbtn').onclick = async () => {
     view(null);
-    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = true;
+    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = $('summary').hidden = true;
     $('admin').hidden = false;
     $('search').value = '';
     $('tutors').textContent = 'Loading…';
@@ -379,6 +395,7 @@ if (!window.supabase) {
 
   function view(student) {
     current = student;
+    $('summary').hidden = !!student || !$('summary').children.length;
     $('admin').hidden = true;
     $('adminbtn').hidden = !!student || !isAdmin;
     $('premium').hidden = true;
@@ -802,7 +819,7 @@ if (!window.supabase) {
   let myEmail = '';
   async function showPremium() {
     view(null);
-    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = true;
+    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = $('summary').hidden = true;
     $('premium').hidden = false;
     window.scrollTo(0, 0);
     const { data } = await db.from('settings').select('value').eq('key', 'payment');
@@ -849,6 +866,7 @@ if (!window.supabase) {
     $('agree').hidden = isTutor || !s.fee_amount || s.fee_agreed || !isPremium(s);
   }
 
+  const fees_ = s => fees(s);
   async function fees(s) {
     const { data, error } = await db.from('payments').select('*').eq('student_id', s.id);
     if (current !== s) return;
@@ -1154,7 +1172,10 @@ if (!window.supabase) {
     }
   };
 
+  let go = null;
   async function load(tutor) {
+    go = null;
+    if (!$('list').children.length) $('list').replaceChildren(...[0, 1, 2, 3].map(() => Object.assign(document.createElement('div'), { className: 'skeleton' })));
     const { data, error } = await db.from('students').select('id, name, class, subject, parent_id, link_code, lesson_days, start_time, end_time, fee_amount, pay_day, fee_agreed, fee_start').order('name');
     if (error) { $('msg').textContent = error.message; return; }
     const paid = await db.from('payments').select('*');
@@ -1166,6 +1187,9 @@ if (!window.supabase) {
     const paidUp = until >= iso(new Date());
     $('plan_').hidden = !tutor || isAdmin;
     if (tutor) $('plan_').replaceChildren(paidUp ? 'Premium active until ' + day_(until) + '. ' : 'Free plan: up to 3 students. ', upgrade(paidUp ? 'Renew Premium' : 'Go Premium'));
+    const scored = await db.from('lessons').select('student_id, score, max_score');
+    const waiting = await db.from('attendance').select('*').eq('status', 'pending');
+    const today = [], unconfirmed = [], fees = [];
     $('list').replaceChildren();
     const make = (icon, title, cls) => {
       const b = document.createElement('button'), i = document.createElement('span'), n = document.createElement('strong');
@@ -1192,9 +1216,24 @@ if (!window.supabase) {
         ? (own.some(x => x.status === 'pending') ? 'Payment proof to check' : late.length ? 'Fee overdue or due today' : '')
         : (s.fee_amount && !s.fee_agreed ? 'Please confirm the fee' : late.length ? 'Fee payment is due' : '');
       if (note) small(tile, note, 'due');
+      tile.dataset.id = s.id;
+      const marks = (scored.data || []).filter(x => x.student_id === s.id && x.score !== null && x.max_score > 0);
+      if (marks.length) {
+        const percent = Math.round(marks.reduce((t, x) => t + x.score / x.max_score * 100, 0) / marks.length);
+        tile.firstChild.classList.add('ring');
+        tile.firstChild.style.setProperty('--p', percent);
+        small(tile, 'Average ' + percent + '%');
+      }
+      if ((s.lesson_days || []).includes(new Date().getDay())) today.push(s.id);
+      if ((waiting.data || []).some(x => x.student_id === s.id && x.status === 'pending')) unconfirmed.push(s.id);
+      if (late.length || (tutor && own.some(x => x.status === 'pending'))) fees.push(s.id);
       if (absences.some(x => x.student_id === s.id && !x.confirmed && x.created_by !== me && x.lesson_date >= iso(new Date())))
         small(tile, 'Missed lesson notice', 'due');
-      tile.onclick = () => openStudent(s);
+      tile.onclick = () => {
+        const target = go;
+        openStudent(s);
+        if (target) { tab(target); (target === 'a' ? attendance : fees_)(s); }
+      };
       $('list').append(tile);
     }
     const form = tutor ? $('add') : $('join');
@@ -1207,6 +1246,30 @@ if (!window.supabase) {
       if (!form.hidden) form.scrollIntoView({ behavior: 'smooth' });
     };
     $('list').append(plus);
+    summary([[today, 'Lessons today', '#FFE7A3', null], [unconfirmed, tutor ? 'Unconfirmed' : 'To confirm', '#C6F1DE', 'a'],
+      [fees, tutor ? 'Fees to check' : 'Fees due', '#FFD6C9', 'f']], data.length);
+  }
+
+  function summary(cards, total) {
+    $('summary').hidden = !total;
+    let chosen = null;
+    const show = ids => { for (const t of $('list').querySelectorAll('[data-id]')) t.hidden = !!ids && !ids.includes(t.dataset.id); };
+    $('summary').replaceChildren(...cards.map(([ids, label, colour, target]) => {
+      const b = document.createElement('button'), n = document.createElement('strong');
+      b.type = 'button';
+      b.style.setProperty('--c', colour);
+      n.textContent = ids.length;
+      b.append(n, label);
+      b.onclick = () => {
+        const off = chosen === b;
+        chosen = off ? null : b;
+        for (const x of $('summary').children) x.classList.toggle('on', x === chosen);
+        go = off ? null : target;
+        show(off ? null : ids);
+        if (!off && !ids.length) $('msg').textContent = 'Nothing here right now.';
+      };
+      return b;
+    }));
   }
 
   $('add').onsubmit = async e => {
@@ -1268,6 +1331,14 @@ if (!window.supabase) {
     await show();
     $('msg').textContent = 'Password changed.';
   };
+  let timer;
+  new MutationObserver(() => {
+    const text = $('msg').textContent;
+    clearTimeout(timer);
+    if (!text || text.endsWith('…')) return;
+    if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(30);
+    timer = setTimeout(() => { $('msg').textContent = ''; }, text.length > 50 ? 9000 : 4000);
+  }).observe($('msg'), { childList: true });
   mode();
   show().then(() => {
     if (linkFailed) $('msg').textContent = 'That reset link has expired or was already used. Request a new one.';
