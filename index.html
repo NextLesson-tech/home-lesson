@@ -106,6 +106,14 @@ button.link{background:none;color:var(--link)}
     <button id="link">Link my child</button>
   </form>
   <h3 id="heading">My students</h3>
+  <button type="button" id="adminbtn" hidden>Admin dashboard</button>
+  <section id="admin" class="pane" hidden>
+    <button type="button" class="link" id="aback">← Back</button>
+    <h3>Admin dashboard</h3>
+    <p id="stats" class="lesson"></p>
+    <label>Search tutors<input id="search" type="search" placeholder="Name, email or phone"></label>
+    <div id="tutors" class="pane"></div>
+  </section>
   <p id="plan_" class="lesson" hidden></p>
   <section id="premium" class="pane" hidden>
     <button type="button" class="link" id="pback">← Back</button>
@@ -246,7 +254,7 @@ if (!window.supabase) {
     $('msg').textContent = '';
     if (!session) return;
     const { data, error } = await db.from('profiles')
-      .select('full_name, role, premium_until').eq('id', session.user.id).single();
+      .select('full_name, role, premium_until, suspended').eq('id', session.user.id).single();
     if (error) { $('msg').textContent = 'Could not load your account. Check your internet and refresh.'; return; }
     $('hello').textContent = 'Welcome, ' + data.full_name;
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
@@ -258,13 +266,82 @@ if (!window.supabase) {
     isTutor = tutor;
     view(null);
     $('heading').textContent = tutor ? 'My students' : 'My children';
+    if (data.suspended) {
+      view(null);
+      $('list').replaceChildren();
+      $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = true;
+      $('msg').textContent = 'This account is suspended. Email homelesson2027@gmail.com.';
+      return;
+    }
+    const admin = await db.rpc('is_admin');
+    isAdmin = admin.data === true;
     await load(tutor);
+    view(null);
+  }
+
+  let isAdmin = false, allTutors = [], parents = 0;
+  $('adminbtn').onclick = async () => {
+    view(null);
+    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = true;
+    $('admin').hidden = false;
+    $('search').value = '';
+    $('tutors').textContent = 'Loading…';
+    await loadAdmin();
+  };
+  $('aback').onclick = () => { view(null); load(isTutor); };
+  $('search').oninput = drawAdmin;
+
+  async function loadAdmin() {
+    const [t, c] = await Promise.all([db.rpc('admin_tutors'), db.rpc('admin_parent_count')]);
+    if (t.error) { $('tutors').textContent = t.error.message; return; }
+    allTutors = t.data || [];
+    parents = c.data || 0;
+    drawAdmin();
+  }
+
+  function drawAdmin() {
+    const today = iso(new Date()), q = $('search').value.trim().toLowerCase();
+    $('stats').textContent = allTutors.length + ' tutors · ' + parents + ' parents · ' +
+      allTutors.reduce((n, t) => n + Number(t.students), 0) + ' students · ' +
+      allTutors.filter(t => t.premium_until >= today).length + ' on Premium or trial';
+    const cards = allTutors.filter(t => [t.full_name, t.email, t.phone].join(' ').toLowerCase().includes(q)).map(t => {
+      const card = document.createElement('div');
+      card.className = 'lesson pane';
+      const add = (tag, text) => {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        card.append(el);
+        return el;
+      };
+      add('strong', t.full_name + (t.suspended ? ' (suspended)' : ''));
+      add('span', [t.email, t.phone].filter(Boolean).join(' · '));
+      add('span', t.students + ' students · ' + (t.premium_until >= today ? 'Premium until ' + day_(t.premium_until) : 'Free plan'));
+      const button = (label, ask, fn, args) => {
+        const b = add('button', label);
+        b.type = 'button';
+        b.onclick = async () => {
+          if (!confirm(ask)) return;
+          b.disabled = true;
+          const { error } = await db.rpc(fn, args);
+          b.disabled = false;
+          $('msg').textContent = error ? error.message : 'Done.';
+          if (!error) loadAdmin();
+        };
+      };
+      button('Add 30 days Premium', 'Have you received ₦3,000 from ' + t.full_name + '?', 'admin_premium', { tutor: t.id, days: 30 });
+      button(t.suspended ? 'Restore account' : 'Suspend account', (t.suspended ? 'Restore ' : 'Suspend ') + t.full_name + '?', 'admin_suspend', { tutor: t.id, off: !t.suspended });
+      return card;
+    });
+    $('tutors').replaceChildren(...cards);
+    if (!cards.length) $('tutors').textContent = 'No tutors found.';
   }
 
   let current = null, until = '', premiumIds = new Set(), me = '', isTutor = false, tutorName = '';
 
   function view(student) {
     current = student;
+    $('admin').hidden = true;
+    $('adminbtn').hidden = !!student || !isAdmin;
     $('premium').hidden = true;
     $('plan_').hidden = !!student || !isTutor;
     $('detail').hidden = !student;
@@ -671,7 +748,7 @@ if (!window.supabase) {
   let myEmail = '';
   async function showPremium() {
     view(null);
-    $('list').hidden = $('heading').hidden = $('plan_').hidden = true;
+    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = true;
     $('premium').hidden = false;
     window.scrollTo(0, 0);
     const { data } = await db.from('settings').select('value').eq('key', 'payment');
