@@ -53,7 +53,7 @@ table.lesson{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8p
 .report .foot{font-size:11px;color:#5D5879;text-align:center}
 h3{margin:4px 0}
 label.check{flex-direction:row;align-items:flex-start;gap:10px;font-weight:500;font-size:14px}.check input{width:20px;height:20px;flex:none}
-#privacy{margin-top:16px;font-size:14px}#privacy a{color:var(--link)}#privacy summary{color:var(--link);font-weight:700;padding:8px 0}
+#privacy{margin-top:16px;font-size:14px}.info{font-size:14px}.info summary{color:var(--link);font-weight:700;padding:8px 0}.info a{color:var(--link)}footer{text-align:center;font-size:12px;opacity:.75;padding:20px 0 8px}#privacy a{color:var(--link)}#privacy summary{color:var(--link);font-weight:700;padding:8px 0}
 .welcome{display:flex;justify-content:space-between;align-items:center;gap:8px}.welcome h2{margin:0;font-size:20px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .grid>p{grid-column:1/-1;margin:0}
@@ -215,6 +215,37 @@ button.link{background:none;color:var(--link)}
   <p><b>Your choices:</b> you may ask to see, correct or delete your information. Email <a href="mailto:homelesson2027@gmail.com">homelesson2027@gmail.com</a>.</p>
   <p>Hide account numbers and balances before uploading payment proof.</p>
 </details>
+<details class="info">
+  <summary>FAQ</summary>
+  <h3>For tutors</h3>
+  <p><b>How do I add a student?</b><br>Tap <i>Add student</i> on your home screen and fill in the name, class and subjects.</p>
+  <p><b>How do parents connect to their child?</b><br>Open the student, tap <i>Student settings</i>, then <i>Send code on WhatsApp</i>.</p>
+  <p><b>How do I record a lesson?</b><br>Open the student, tap <i>Lessons</i>, then <i>+ New lesson</i>.</p>
+  <p><b>How do I mark attendance?</b><br>Open <i>Attendance</i>, save your lesson days and times, then mark each lesson taught. The parent confirms it.</p>
+  <p><b>How do I send a report?</b><br>Open <i>Report</i>, tap <i>Create report</i>, then <i>Share on WhatsApp</i>.</p>
+  <p><b>What do I get free?</b><br>Up to 3 students, lessons, attendance, notices and basic reports.</p>
+  <p><b>What does Premium add, and what does it cost?</b><br>Unlimited students, score charts, fee tracking and custom date reports for ₦3,000 a month. New accounts get a 14-day trial.</p>
+  <p><b>Do I lose my records if Premium ends?</b><br>No. They stay visible.</p>
+  <h3>For parents</h3>
+  <p><b>How do I see my child’s progress?</b><br>Create a Parent account, tap <i>Link a child</i> and enter the code from your tutor.</p>
+  <p><b>Do parents pay to use the app?</b><br>No.</p>
+  <p><b>Does the app collect lesson fees?</b><br>No. You pay the tutor directly. The app only records payment proof.</p>
+  <h3>General</h3>
+  <p><b>I forgot my password.</b><br>Type your email on the login page and tap <i>Forgot password?</i></p>
+  <p><b>Can I install it on my phone?</b><br>Yes. In Chrome, tap ⋮, then <i>Add to Home screen</i>.</p>
+</details>
+<details class="info">
+  <summary>Contact us</summary>
+  <p>Questions, problems or complaints: <a href="mailto:homelesson2027@gmail.com">homelesson2027@gmail.com</a></p>
+</details>
+<details class="info">
+  <summary>Terms of use</summary>
+  <p>Enter accurate information and only add a child with a parent’s or guardian’s permission.</p>
+  <p>Keep your password and parent codes private.</p>
+  <p>Tutors and parents make their own lesson and payment arrangements. Home Lesson does not vet tutors or hold lesson fees.</p>
+  <p>Accounts that misuse the app may be suspended.</p>
+</details>
+<footer>© <span id="year">2026</span> Home Lesson. All rights reserved.</footer>
 <p id="msg" role="status">Loading…</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -222,6 +253,7 @@ button.link{background:none;color:var(--link)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+$('year').textContent = new Date().getFullYear();
 if (!window.supabase) {
   $('msg').textContent = 'Could not load. Check your internet and refresh.';
 } else {
