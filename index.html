@@ -47,6 +47,8 @@ button{font:700 16px system-ui,sans-serif;padding:15px;border:0;border-radius:16
 .card{border:1px solid #DDD7F7;border-left:5px solid #3B22A8;border-radius:10px;padding:10px 12px}
 .card .row{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#5D5879}.row b{color:#1B1538}
 .card>strong{display:block;font-size:16px;margin:4px 0}.card p{font-size:13px;margin-top:4px}
+table.lesson{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px 4px;border-bottom:1px solid var(--line);text-align:center}th:first-child,td:first-child{text-align:left}
+.price{font-size:30px;font-weight:800}#payinfo{font-weight:800;white-space:pre-line}
 .report .chart[hidden]{display:none}
 .report .foot{font-size:11px;color:#5D5879;text-align:center}
 h3{margin:4px 0}
@@ -105,6 +107,21 @@ button.link{background:none;color:var(--link)}
   </form>
   <h3 id="heading">My students</h3>
   <p id="plan_" class="lesson" hidden></p>
+  <section id="premium" class="pane" hidden>
+    <button type="button" class="link" id="pback">← Back</button>
+    <h3>Home Lesson Premium</h3>
+    <div class="lesson"><span class="price">₦3,000</span> a month (30 days). Parents pay nothing.</div>
+    <table class="lesson"><tr><th>What you get</th><th>Free</th><th>Premium</th></tr><tr><td>Students</td><td>Up to 3</td><td>Unlimited</td></tr><tr><td>Lessons and attendance</td><td>✓</td><td>✓</td></tr><tr><td>Basic PDF report</td><td>✓</td><td>✓</td></tr><tr><td>Score charts</td><td>–</td><td>✓</td></tr><tr><td>Fee tracking and reminders</td><td>–</td><td>✓</td></tr><tr><td>Payment proof upload</td><td>–</td><td>✓</td></tr><tr><td>Custom date reports</td><td>–</td><td>✓</td></tr></table>
+    <div class="lesson pane">
+      <strong>How to pay</strong>
+      <span>1. Transfer ₦3,000 to the account below.</span>
+      <span id="payinfo">Payment details are not available yet. Email us to get them.</span>
+      <span>2. Tap the button below and attach your receipt to the email.</span>
+      <span>3. We confirm the money has arrived, then switch Premium on.</span>
+    </div>
+    <button type="button" id="paid">I have paid: send receipt</button>
+    <small>If Premium ends, your records stay visible.</small>
+  </section>
   <div id="list" class="grid"></div>
   <section id="detail" hidden>
     <button type="button" class="link" id="back">← Back</button>
@@ -235,6 +252,7 @@ if (!window.supabase) {
     $('who').textContent = 'You are signed in as a ' + data.role + '.';
     const tutor = data.role === 'tutor';
     me = session.user.id;
+    myEmail = session.user.email || '';
     until = data.premium_until || '';
     tutorName = data.full_name;
     isTutor = tutor;
@@ -247,6 +265,8 @@ if (!window.supabase) {
 
   function view(student) {
     current = student;
+    $('premium').hidden = true;
+    $('plan_').hidden = !!student || !isTutor;
     $('detail').hidden = !student;
     $('heading').hidden = $('list').hidden = !!student;
     $('add').hidden = $('join').hidden = true;
@@ -641,13 +661,27 @@ if (!window.supabase) {
   const money = n => '₦' + Number(n).toLocaleString('en-NG');
   const isPremium = s => isTutor ? until >= iso(new Date()) : premiumIds.has(s.id);
   function upgrade(label) {
-    const a = document.createElement('a');
-    a.textContent = label;
-    a.href = 'mailto:homelesson2027@gmail.com?subject=' + encodeURIComponent('Home Lesson Premium') +
-      '&body=' + encodeURIComponent('Please activate Premium for my account. My login email is: ');
-    a.style.cssText = 'color:var(--link);font-weight:700';
-    return a;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'link';
+    b.textContent = label;
+    b.onclick = showPremium;
+    return b;
   }
+  let myEmail = '';
+  async function showPremium() {
+    view(null);
+    $('list').hidden = $('heading').hidden = $('plan_').hidden = true;
+    $('premium').hidden = false;
+    window.scrollTo(0, 0);
+    const { data } = await db.from('settings').select('value').eq('key', 'payment');
+    if (data && data[0] && data[0].value) $('payinfo').textContent = data[0].value;
+  }
+  $('pback').onclick = () => { view(null); load(isTutor); };
+  $('paid').onclick = () => {
+    location.href = 'mailto:homelesson2027@gmail.com?subject=' + encodeURIComponent('Home Lesson Premium payment') +
+      '&body=' + encodeURIComponent('I have paid ₦3,000. My login email is ' + myEmail + '. My receipt is attached.');
+  };
   function dueMonths(s) {
     if (!isPremium(s) || !s.fee_agreed || !s.fee_start) return [];
     const now = new Date(), list = [];
@@ -669,7 +703,7 @@ if (!window.supabase) {
   function openFees(s) {
     $('fee').hidden = !isTutor || !isPremium(s);
     $('feelock').hidden = isPremium(s);
-    $('feelock').replaceChildren(isTutor ? 'Fee tracking is a Premium feature. Old records stay visible. ' : 'Fee tracking is not active for this child.', ...(isTutor ? [upgrade('Get Premium')] : []));
+    $('feelock').replaceChildren(isTutor ? 'Fee tracking is a Premium feature. Old records stay visible. ' : 'Fee tracking is not active for this child.', ...(isTutor ? [upgrade('Go Premium')] : []));
     $('amount').value = s.fee_amount || '';
     $('payday').value = s.pay_day || '';
     $('months').replaceChildren();
@@ -938,7 +972,7 @@ if (!window.supabase) {
     premiumIds = new Set(prem.data || []);
     const paidUp = until >= iso(new Date());
     $('plan_').hidden = !tutor;
-    if (tutor) $('plan_').replaceChildren(paidUp ? 'Premium active until ' + day_(until) + '. ' : 'Free plan: up to 3 students. ', upgrade(paidUp ? 'Renew' : 'Get Premium, ₦3,000 a month'));
+    if (tutor) $('plan_').replaceChildren(paidUp ? 'Premium active until ' + day_(until) + '. ' : 'Free plan: up to 3 students. ', upgrade(paidUp ? 'Renew Premium' : 'Go Premium'));
     $('list').replaceChildren();
     const make = (icon, title, cls) => {
       const b = document.createElement('button'), i = document.createElement('span'), n = document.createElement('strong');
@@ -975,7 +1009,7 @@ if (!window.supabase) {
     const full = tutor && !paidUp && data.length >= 3;
     if (full) small(plus, 'Premium', 'due');
     plus.onclick = () => {
-      if (full) { $('msg').replaceChildren('The free plan allows 3 students. ', upgrade('Get Premium')); return; }
+      if (full) { $('msg').replaceChildren('The free plan allows 3 students. ', upgrade('Go Premium')); return; }
       form.hidden = !form.hidden;
       if (!form.hidden) form.scrollIntoView({ behavior: 'smooth' });
     };
