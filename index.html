@@ -105,7 +105,6 @@ button.link{background:none;color:var(--link)}
     <label>Code from your child's tutor<input id="code" required autocomplete="off"></label>
     <button id="link">Link my child</button>
   </form>
-  <h3 id="heading">My students</h3>
   <button type="button" id="adminbtn" hidden>Admin dashboard</button>
   <section id="admin" class="pane" hidden>
     <button type="button" class="link" id="aback">← Back</button>
@@ -130,6 +129,7 @@ button.link{background:none;color:var(--link)}
     <button type="button" id="paid">I have paid: send receipt</button>
     <small>If Premium ends, your records stay visible.</small>
   </section>
+  <h3 id="heading">My students</h3>
   <div id="list" class="grid"></div>
   <section id="detail" hidden>
     <button type="button" class="link" id="back">← Back</button>
@@ -343,7 +343,7 @@ if (!window.supabase) {
     $('admin').hidden = true;
     $('adminbtn').hidden = !!student || !isAdmin;
     $('premium').hidden = true;
-    $('plan_').hidden = !!student || !isTutor;
+    $('plan_').hidden = !!student || !isTutor || isAdmin;
     $('detail').hidden = !student;
     $('heading').hidden = $('list').hidden = !!student;
     $('add').hidden = $('join').hidden = true;
@@ -1048,7 +1048,7 @@ if (!window.supabase) {
     const prem = await db.rpc('my_premium_students');
     premiumIds = new Set(prem.data || []);
     const paidUp = until >= iso(new Date());
-    $('plan_').hidden = !tutor;
+    $('plan_').hidden = !tutor || isAdmin;
     if (tutor) $('plan_').replaceChildren(paidUp ? 'Premium active until ' + day_(until) + '. ' : 'Free plan: up to 3 students. ', upgrade(paidUp ? 'Renew Premium' : 'Go Premium'));
     $('list').replaceChildren();
     const make = (icon, title, cls) => {
