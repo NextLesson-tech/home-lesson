@@ -145,6 +145,21 @@ button.link{background:none;color:var(--link)}
     <small>If Premium ends, your records stay visible.</small>
   </section>
   <button type="button" class="link" id="remind" hidden>🔔 Turn on reminders</button>
+  <button type="button" id="resbtn">📚 Free Resources</button>
+  <section id="res" class="pane" hidden>
+    <button type="button" class="link" id="resback">← Back</button>
+    <h3>Free Resources</h3>
+    <p class="lesson">We don’t guarantee jobs or earnings. Check eligibility and terms on each site, and be careful before paying any fee.</p>
+    <form id="resform" class="pane" hidden>
+      <label>For<select id="raud"><option value="tutor">Tutors</option><option value="parent">Parents</option></select></label>
+      <label>Section<input id="rcat" required maxlength="60" list="cats"></label><datalist id="cats"></datalist>
+      <label>Title<input id="rtitle" required maxlength="80"></label>
+      <label>Link<input id="rurl" type="url" required pattern="https://.*"></label>
+      <label>Short note<input id="rnote" maxlength="200"></label>
+      <button id="rsave">Add link</button>
+    </form>
+    <div id="reslist" class="pane"></div>
+  </section>
   <div id="summary" hidden></div>
   <h3 id="heading">My students</h3>
   <div id="list" class="grid"></div>
@@ -395,6 +410,8 @@ if (!window.supabase) {
 
   function view(student) {
     current = student;
+    $('res').hidden = true;
+    $('resbtn').hidden = !!student;
     $('summary').hidden = !!student || !$('summary').children.length;
     $('admin').hidden = true;
     $('adminbtn').hidden = !!student || !isAdmin;
@@ -825,7 +842,7 @@ if (!window.supabase) {
   let myEmail = '';
   async function showPremium() {
     view(null);
-    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = $('summary').hidden = true;
+    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = $('summary').hidden = $('resbtn').hidden = true;
     $('premium').hidden = false;
     window.scrollTo(0, 0);
     const { data } = await db.from('settings').select('value').eq('key', 'payment');
@@ -1092,6 +1109,60 @@ if (!window.supabase) {
       $('remind').textContent = '🔕 Turn off reminders';
       $('msg').textContent = 'Reminders are on for this phone.';
     } catch (e) { $('msg').textContent = 'Could not change reminders: ' + e.message; }
+  };
+
+  let editing = null;
+  async function resources() {
+    const { data, error } = await db.from('resources').select('*').order('category').order('title');
+    if (error) { $('reslist').textContent = 'Could not load resources. Check your internet.'; return; }
+    const out = [], cats = [...new Set(data.map(x => x.category))];
+    $('cats').replaceChildren(...cats.map(c => new Option(c)));
+    for (const cat of cats) {
+      out.push(Object.assign(document.createElement('h3'), { textContent: cat }));
+      for (const x of data.filter(x => x.category === cat)) {
+        const card = document.createElement('div');
+        card.className = 'lesson';
+        const a = Object.assign(document.createElement('a'), { textContent: x.title, target: '_blank', rel: 'noopener' });
+        if (/^https:\/\//i.test(x.url)) a.href = x.url;
+        card.append(a, Object.assign(document.createElement('div'), { textContent: (isAdmin && x.audience === 'parent' ? '[Parents] ' : '') + (x.note || '') }));
+        if (isAdmin) {
+          const button = (label, run) => card.append(Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: label, onclick: run }));
+          button('Edit', () => {
+            editing = x.id;
+            $('raud').value = x.audience; $('rcat').value = x.category; $('rtitle').value = x.title; $('rurl').value = x.url; $('rnote').value = x.note || '';
+            $('rsave').textContent = 'Save changes';
+            $('resform').scrollIntoView({ behavior: 'smooth' });
+          });
+          button('Delete', async () => {
+            if (!confirm('Delete ' + x.title + '?')) return;
+            const gone = await db.from('resources').delete().eq('id', x.id);
+            if (gone.error) $('msg').textContent = gone.error.message;
+            resources();
+          });
+        }
+        out.push(card);
+      }
+    }
+    $('reslist').replaceChildren(...out);
+    if (!out.length) $('reslist').textContent = 'No resources yet.';
+  }
+  function resetResource() { editing = null; $('resform').reset(); $('rsave').textContent = 'Add link'; }
+  $('resbtn').onclick = () => {
+    view(null);
+    $('list').hidden = $('heading').hidden = $('plan_').hidden = $('adminbtn').hidden = $('summary').hidden = $('resbtn').hidden = true;
+    $('res').hidden = false;
+    $('resform').hidden = !isAdmin;
+    resetResource();
+    $('reslist').textContent = 'Loading…';
+    resources();
+  };
+  $('resback').onclick = () => { view(null); load(isTutor); };
+  $('resform').onsubmit = async e => {
+    e.preventDefault();
+    const row = { audience: $('raud').value, category: $('rcat').value.trim(), title: $('rtitle').value.trim(), url: $('rurl').value.trim(), note: $('rnote').value.trim() };
+    const { error } = editing ? await db.from('resources').update(row).eq('id', editing) : await db.from('resources').insert(row);
+    $('msg').textContent = error ? error.message : 'Saved.';
+    if (!error) { resetResource(); resources(); }
   };
 
   async function lessons(s) {
