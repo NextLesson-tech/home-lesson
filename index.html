@@ -510,7 +510,13 @@ if (!window.supabase) {
     return new File([doc.output('blob')], name, { type: 'application/pdf' });
   }
 
+  function native() {
+    const reader = new FileReader();
+    reader.onload = () => window.Android.sharePdf(reader.result.split(',')[1], file.name);
+    reader.readAsDataURL(file);
+  }
   function download() {
+    if (window.Android) return native();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(file);
     a.download = file.name;
@@ -1246,6 +1252,21 @@ if (!window.supabase) {
       if (!form.hidden) form.scrollIntoView({ behavior: 'smooth' });
     };
     $('list').append(plus);
+    if (window.Android) {
+      const alarms = [];
+      for (const s of data) {
+        if (!s.start_time) continue;
+        for (let n = 0; n < 30; n++) {
+          const day = new Date();
+          day.setDate(day.getDate() + n);
+          const date = iso(day);
+          if (!(s.lesson_days || []).includes(day.getDay()) || absences.some(x => x.student_id === s.id && x.lesson_date === date)) continue;
+          const t = new Date(date + 'T' + s.start_time.slice(0, 5)).getTime() - 15 * 60000;
+          if (t > Date.now()) alarms.push({ t, text: s.name + ': lesson at ' + s.start_time.slice(0, 5) });
+        }
+      }
+      window.Android.setAlarms(JSON.stringify(alarms.sort((a, b) => a.t - b.t).slice(0, 100)));
+    }
     summary([[today, 'Lessons today', '#FFE7A3', null], [unconfirmed, tutor ? 'Unconfirmed' : 'To confirm', '#C6F1DE', 'a'],
       [fees, tutor ? 'Fees to check' : 'Fees due', '#FFD6C9', 'f']], data.length);
   }
@@ -1288,6 +1309,7 @@ if (!window.supabase) {
       const sub = await currentSub();
       if (sub) { await db.rpc('remove_push', { address: sub.endpoint }); await sub.unsubscribe(); }
     } catch (e) {}
+    if (window.Android) window.Android.setAlarms('[]');
     await db.auth.signOut({ scope: 'local' });
     $('form').reset(); $('add').reset(); $('list').replaceChildren(); $('log').reset(); $('join').reset(); clearReport(); view(null);
     signingUp = false; mode(); show();
